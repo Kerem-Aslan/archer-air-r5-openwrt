@@ -14,20 +14,29 @@ UI, without opening the case or UART**. Images for use as an **access point**
 
 ## Downloads (Releases)
 
-Two bases x two roles, plus an NSS AP image with zapret and DNS over HTTPS:
+Every release carries three images, all on the NSS base:
+[kuncy7/openwrt-nss-edma](https://github.com/kuncy7/openwrt-nss-edma)
+`c3po-tag-8021q` + `patches/openwrt-nss-edma/`. 5 GHz through the AP reaches
+**~930 Mbit/s** at ~10 % CPU (phone speedtest on a 1000/50 Mbit/s line, HE160;
+stock firmware: ~1 Gbit/s).
 
-| Base | Wi-Fi 5 GHz through the AP* | CPU |
+| Image | Network on first boot | Not included |
 |---|---|---|
-| **NSS** (recommended): [kuncy7/openwrt-nss-edma](https://github.com/kuncy7/openwrt-nss-edma) `c3po-tag-8021q` + `patches/openwrt-nss-edma/` | **~930 Mbit/s** | ~10 % |
-| Main: OpenWrt main + `patches/openwrt-main/` | ~360-400 Mbit/s | 100 % |
+| **`nss-ap`** (tested) | both jacks bridged, address from your main router by DHCP (hostname `ArcherAirR5`), fallback `192.168.10.1/24` | firewall, DHCP/DNS server, odhcpd, PPP |
+| **`nss-zapret`** (tested) | as `nss-ap`, plus zapret (DPI bypass) and DNS over HTTPS for every client, **installed but off** until you set them up, see [below](#ap--zapret--doh) | firewall, DHCP/DNS server, odhcpd, PPP |
+| **`nss-router`** (**not tested on hardware**) | OpenWrt defaults: WAN jack = `wan` (DHCP; PPPoE available), LAN jack + Wi-Fi = `192.168.1.1` with DHCP server, firewall4, PPPoE offload | - |
 
-\* AP image, phone speedtest on a 1000/50 Mbit/s line, 5 GHz HE160 (stock: ~1 Gbit/s).
+Files: `openwrt-r5-<image>-factory.bin` for the first install from the stock
+web UI, `openwrt-r5-<image>-sysupgrade.bin` for updates.
 
-| Role | Network on first boot | Not included |
-|---|---|---|
-| **AP** (`nss-ap`, `main-ap`; tested) | both jacks bridged, address from your main router by DHCP (hostname `ArcherAirR5`), fallback `192.168.10.1/24` | firewall, DHCP/DNS server, odhcpd, PPP |
-| **Router** (`nss-router`, `main-router`; **not tested on hardware**) | OpenWrt defaults: WAN jack = `wan` (DHCP; PPPoE available), LAN jack + Wi-Fi = `192.168.1.1` with DHCP server, firewall4; NSS: PPPoE offload | - |
-| **AP + zapret + DoH** (`nss-zapret`, NSS only, tested) | as the AP image, plus zapret (DPI bypass) and DNS over HTTPS for every client, **installed but off** until you set them up, see [below](#ap--zapret--doh) | firewall, DHCP/DNS server, odhcpd, PPP |
+Memory (256 MiB, 170 MB usable; measured 2026-12-02 on the release images,
+4 Wi-Fi networks up, wired load through the R5):
+
+| Image | Available, idle | Lowest under load | Out of memory |
+|---|---|---|---|
+| `nss-ap` | 32 MB | 30 MB | no |
+| `nss-zapret`, zapret and DoH on | 27 MB | 21 MB | no |
+| `nss-router` | not measured | | |
 
 Wi-Fi is **off** on first boot in all images, as on every OpenWrt image.
 Included everywhere: LuCI (also https), zram-swap, usteer, WireGuard (kmod,
@@ -38,11 +47,18 @@ usteer band steering set `option ieee80211k '1'` and `option bss_transition '1'`
 on the `wifi-iface` sections (wpad-basic would refuse `bss_transition` and the
 interface would not come up).
 
+**Plain OpenWrt (no NSS):** `patches/openwrt-main/` keeps the port for
+OpenWrt main, as the basis for upstream submission, but no images are
+published for it. 5 GHz only reaches ~360-400 Mbit/s there with the CPU at
+100 %, and a main image flashed over an NSS image with *Keep settings* came up
+with the wired side cut off from the CPU (only Wi-Fi reached it). Build it
+yourself (see *Build*) and install it without keeping settings.
+
 Router notes: if your modem also uses `192.168.1.0/24`, change the R5's LAN
 address first (*Network -> Interfaces -> lan*). With NSS, keep *Software flow
 offloading* off in the firewall settings (it disables the NSS acceleration).
-256 MiB is enough by estimate (AP: ~40 MB free idle; router adds ~3-6 MB),
-but this is unmeasured.
+256 MiB is enough by estimate for the router (it adds ~3-6 MB to the AP
+figures above), but this is unmeasured.
 
 **Switching between AP and router images: flash without keeping settings**
 (`sysupgrade -n`, or untick *Keep settings*). The configurations don't mix.
@@ -88,20 +104,22 @@ on, the image behaves like the plain AP image. Setup steps:
   (Android Private DNS, browser DoH) keep using it. If the proxy is not
   running, DNS goes to the main router as before.
 
-Memory: ~28-38 MB available with both running, also during speed tests (all
-AP images carry `/etc/sysctl.d/95-r5-lowmem.conf`, see *Known issues*).
+Memory with both running: 27 MB available idle, 21 MB at the lowest under
+load, no out-of-memory events (see the table under *Downloads*; all AP images
+carry `/etc/sysctl.d/95-r5-lowmem.conf`, see *Known issues*).
 
 ## Automatic builds
 
-`.github/workflows/build.yml` builds all five images every Monday (and on demand: *Actions ->
-Build Archer Air R5 images -> Run workflow*) from the current OpenWrt main and the current
-kuncy7/openwrt-nss-edma branch, with `patches/` and `configs/` from this repository, and
-publishes them together as **one** pre-release, tagged `r5-<date>-m<main>-n<nss>-r<repo>`. Each
-image is a pair of assets: `openwrt-r5-<image>-factory.bin` (first install from the stock web
-UI) and `openwrt-r5-<image>-sysupgrade.bin` (updates), with `<image>` one of `nss-ap`,
-`nss-zapret`, `nss-router`, `main-ap`, `main-router`. A run is skipped when nothing changed; the
-newest 4 automatic releases are kept. These builds are not tested on hardware before they are
-published.
+`.github/workflows/build.yml` builds the three NSS images every Monday (and on demand:
+*Actions -> Build Archer Air R5 images -> Run workflow*) from the current
+kuncy7/openwrt-nss-edma branch, with `patches/openwrt-nss-edma/` and `configs/` from this
+repository, and publishes them together as **one** pre-release, tagged
+`r5-<date>-n<nss>-r<repo>`. Each image is a pair of assets: `openwrt-r5-<image>-factory.bin`
+(first install from the stock web UI) and `openwrt-r5-<image>-sysupgrade.bin` (updates), with
+`<image>` one of `nss-ap`, `nss-zapret`, `nss-router`. A run is skipped when nothing changed;
+the newest 4 automatic releases are kept. Automatic builds are not tested on hardware before
+they are published; a release whose images were tested on the author's unit afterwards says
+so in its title and notes.
 
 ## Hardware
 
@@ -152,12 +170,16 @@ It is the Archer AX55 v1 / AX5x-256M design with two jacks.
 
 ## Known issues / don'ts
 
-- On **upstream** stmmac (main image) do not set `pause` on the 2.5G trunk:
+- On **upstream** stmmac (`patches/openwrt-main/`, no published images) do not set `pause` on the 2.5G trunk:
   unicast to and from the CPU then gets lost in the switch. The NSS tree
   needs it and is fine.
-- `ath11k frame_mode=2` (Ethernet mode) hung the main image on boot.
-- 256 MiB is tight: ~39 MB free idle with NSS, ~26 MB after load. ath11k's
-  default DP rings alone would take ~77 MB (main image carries smaller rings).
+- `ath11k frame_mode=2` (Ethernet mode) hung the upstream (main) build on boot.
+- Don't flash a main (non-NSS) build over an NSS image with *Keep settings*:
+  on 2026-12-02 it came up with the wired side cut off from the CPU, reachable
+  only over Wi-Fi.
+- 256 MiB is tight: 27-32 MB available idle on the NSS AP images, 21-30 MB
+  at the lowest under load (table under *Downloads*). ath11k's default DP
+  rings alone would take ~77 MB (the main patches carry smaller rings).
 - Speed tests could exhaust RAM with kernel network buffers; the OOM killer
   then took `hostapd` and `netifd` (Wi-Fi drops, network restart). zram does
   not help (it only compresses user memory). The images set

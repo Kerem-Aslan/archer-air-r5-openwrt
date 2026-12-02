@@ -21,7 +21,12 @@ flowchart TD
 | Extend Wi-Fi / add a jack behind an existing modem or router | `nss-ap` | Tested. Your modem keeps doing DHCP, DNS and the firewall. |
 | Same, and your ISP blocks sites by DNS or by DPI (TLS SNI) | `nss-zapret` | Tested. zapret and DoH are installed but **off**, nothing preset: you pick the strategy and the DNS provider (section 3). Then every client of the R5 gets them without installing anything. |
 | The R5 is your only router (fibre/DSL modem in bridge mode, PPPoE or DHCP WAN) | `nss-router` | **Not tested on hardware yet.** NSS also offloads PPPoE. |
-| You want plain upstream OpenWrt (no NSS firmware blobs) | `main-ap` / `main-router` | 5 GHz tops out at ~360-400 Mbit/s with the CPU at 100 %. Pick these only if an NSS image gives you trouble. |
+
+All images use the NSS base (hardware offload, ~930 Mbit/s on 5 GHz). A plain
+OpenWrt (non-NSS) port exists in `patches/openwrt-main/` for upstream work, but
+no images are published for it: it is slower (~360-400 Mbit/s, CPU at 100 %),
+and flashing it over an NSS image with *Keep settings* left the wired side
+without network.
 
 Every release carries all images. Each image is two files:
 
@@ -36,7 +41,8 @@ Example: for the AP image, `openwrt-r5-nss-ap-factory.bin` first, later
 
 ### All images
 
-- **256 MiB RAM.** About 30-40 MB is free on the AP images. There is no room
+- **256 MiB RAM.** On the AP images 27-32 MB is available when idle, and
+  21-30 MB at the lowest under load (measured; see the README). There is no room
   for AdGuard Home, Pi-hole, Docker or other large services. Small packages are fine.
 - **No `kmod-*` packages from the OpenWrt feeds.** The kernel is a custom
   build. Userspace packages (`apk add …` / LuCI *Software*) work.
@@ -78,7 +84,8 @@ Example: for the AP image, `openwrt-r5-nss-ap-factory.bin` first, later
 - **`wired 1` (default) stops the switch from bridging the two jacks itself.**
   Wired traffic then passes the CPU, where NSS still accelerates it (measured
   ~650 Mbit/s at ~5 % CPU). Set `wired 0` if you only need the bypass on Wi-Fi.
-- **Memory:** ~28-38 MB free, also during speed tests. Don't add large services.
+- **Memory:** with zapret and DoH on, 27 MB available idle and 21 MB at the
+  lowest under load, with no out-of-memory events. Don't add large services.
 
 ### Router images
 

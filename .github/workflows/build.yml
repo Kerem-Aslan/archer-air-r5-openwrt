@@ -1,17 +1,17 @@
 name: Build Archer Air R5 images
 
-# Weekly (and on demand): take the current upstream trees, apply this repository's patches,
-# build the images and publish them together as one pre-release (one asset pair per image).
-#   flavour main: openwrt/openwrt main                  + patches/openwrt-main/
-#   flavour nss:  kuncy7/openwrt-nss-edma c3po-tag-8021q + patches/openwrt-nss-edma/ (+ configs/nss.config)
-#   role ap:      configs/common-ap.config + port/clean/90-r5-ap-mode (no firewall / DHCP server)
-#   role router:  configs/common-router.config (+ configs/nss-router.config on nss), OpenWrt defaults
-#   role zapret:  nss only - AP + configs/zapret.config: port/zapret (nfqws on the bridge, with the
+# Weekly (and on demand): take the current kuncy7/openwrt-nss-edma c3po-tag-8021q tree, apply
+# patches/openwrt-nss-edma/, build the NSS images and publish them together as one pre-release
+# (one asset pair per image). patches/openwrt-main/ (plain OpenWrt main) is kept for upstream
+# work; no images are published for it.
+#   role ap:      configs/common-ap.config + nss.config + port/clean/90-r5-ap-mode (no firewall / DHCP server)
+#   role router:  configs/common-router.config + nss.config + nss-router.config, OpenWrt defaults
+#   role zapret:  AP + configs/zapret.config: port/zapret (nfqws on the bridge, with the
 #                 rtl8365mb bridge_offload kernel patch) and port/ap-doh (DNS over HTTPS); both are
 #                 installed but off, with no strategy and no resolver preset
 # All AP images get port/clean/95-r5-lowmem.conf, router images port/clean/95-r5-lowmem-router.conf.
-# A run is skipped when neither upstream tree nor this repository changed since the last release
-# (tag r5-<date>-m<main7>-n<nss7>-r<repo7>). A failed build (for example a patch that no longer
+# A run is skipped when neither the upstream tree nor this repository changed since the last
+# release (tag r5-<date>-n<nss7>-r<repo7>). A failed build (for example a patch that no longer
 # applies) leaves its image out of the release and fails the run, and GitHub mails the owner.
 # Steps for disk space, source caching and download time limits follow
 # kuncy7/openwrt-nss-edma .github/workflows/build-ipq50xx.yml.
@@ -21,16 +21,11 @@ on:
     - cron: "0 2 * * 1"          # Mondays 02:00 UTC
   workflow_dispatch:
     inputs:
-      flavour:
-        description: "Base"
-        type: choice
-        options: [both, main, nss]
-        default: both
       role:
         description: "Image type"
         type: choice
-        options: [both, ap, router, zapret]
-        default: both
+        options: [all, ap, router, zapret]
+        default: all
       force:
         description: "Build even if nothing changed"
         type: boolean
@@ -47,8 +42,6 @@ env:
   TARGET: qualcommax/ipq50xx
   DEVICE: tplink_archer-air-r5-v1
   KEEP_RELEASES: "4"             # automatic releases kept
-  MAIN_URL: https://github.com/openwrt/openwrt.git
-  MAIN_BRANCH: main
   NSS_URL: https://github.com/kuncy7/openwrt-nss-edma.git
   NSS_BRANCH: c3po-tag-8021q
 
@@ -59,7 +52,6 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     outputs:
-      main: ${{ steps.st.outputs.main }}
       nss: ${{ steps.st.outputs.nss }}
       tag: ${{ steps.st.outputs.tag }}
       date: ${{ steps.st.outputs.date }}
@@ -69,10 +61,9 @@ jobs:
         id: st
         run: |
           set -euo pipefail
-          m=$(git ls-remote "$MAIN_URL" "refs/heads/$MAIN_BRANCH" | cut -f1)
           n=$(git ls-remote "$NSS_URL" "refs/heads/$NSS_BRANCH" | cut -f1)
           d=$(date -u +%Y.%m.%d)
-          id="m${m:0:7}-n${n:0:7}-r${GITHUB_SHA:0:7}"
+          id="n${n:0:7}-r${GITHUB_SHA:0:7}"
           tags=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName')
           skip=0
           if [[ "${{ inputs.force || false }}" != true ]] && grep -qE -- "-${id}(-run[0-9]+)?$" <<<"$tags"; then
@@ -80,10 +71,10 @@ jobs:
           fi
           tag="r5-${d}-${id}"
           if grep -qxF -- "$tag" <<<"$tags"; then tag="${tag}-run${GITHUB_RUN_NUMBER}"; fi
-          { echo "main=$m"; echo "nss=$n"; echo "date=$d"; echo "tag=$tag"; echo "skip=$skip"; } >>"$GITHUB_OUTPUT"
+          { echo "nss=$n"; echo "date=$d"; echo "tag=$tag"; echo "skip=$skip"; } >>"$GITHUB_OUTPUT"
 
   build:
-    name: Build ${{ matrix.flavour }}-${{ matrix.role }}
+    name: Build nss-${{ matrix.role }}
     needs: prepare
     if: needs.prepare.outputs.skip == '0'
     runs-on: ubuntu-26.04
@@ -91,20 +82,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        flavour: [main, nss]
-        role: [ap, router]
-        include:
-          - flavour: nss
-            role: zapret
+        role: [ap, router, zapret]
     env:
-      FLAVOUR: ${{ matrix.flavour }}
+      FLAVOUR: nss
       ROLE: ${{ matrix.role }}
     steps:
       - name: Selected?
         id: sel
         run: |
-          want="${{ inputs.flavour || 'both' }}"; wantr="${{ inputs.role || 'both' }}"
-          if [[ ( "$want" == both || "$want" == "$FLAVOUR" ) && ( "$wantr" == both || "$wantr" == "$ROLE" ) ]]; then echo "run=1" >>"$GITHUB_OUTPUT"; else echo "run=0" >>"$GITHUB_OUTPUT"; fi
+          wantr="${{ inputs.role || 'all' }}"
+          if [[ "$wantr" == all || "$wantr" == "$ROLE" ]]; then echo "run=1" >>"$GITHUB_OUTPUT"; else echo "run=0" >>"$GITHUB_OUTPUT"; fi
 
       - name: Checkout this repository
         if: steps.sel.outputs.run == '1'
@@ -117,11 +104,7 @@ jobs:
         id: src
         run: |
           set -euo pipefail
-          if [[ "$FLAVOUR" == main ]]; then
-            url=$MAIN_URL; branch=$MAIN_BRANCH; sha=${{ needs.prepare.outputs.main }}; patches=r5/patches/openwrt-main
-          else
-            url=$NSS_URL; branch=$NSS_BRANCH; sha=${{ needs.prepare.outputs.nss }}; patches=r5/patches/openwrt-nss-edma
-          fi
+          url=$NSS_URL; branch=$NSS_BRANCH; sha=${{ needs.prepare.outputs.nss }}; patches=r5/patches/openwrt-nss-edma
           git clone --branch "$branch" --single-branch "$url" src   # full history: getver.sh needs it
           git -C src checkout -q "$sha"                             # the commit the release is named after
           echo "upstream=$(git -C src rev-parse --short=7 HEAD)" >>"$GITHUB_OUTPUT"
@@ -177,12 +160,10 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$ROLE" == ap || "$ROLE" == zapret ]]; then
-            frags=(../r5/configs/common-ap.config)
-            [[ "$FLAVOUR" == nss ]] && frags+=(../r5/configs/nss.config)
+            frags=(../r5/configs/common-ap.config ../r5/configs/nss.config)
             [[ "$ROLE" == zapret ]] && frags+=(../r5/configs/zapret.config)
           else
-            frags=(../r5/configs/common-router.config)
-            [[ "$FLAVOUR" == nss ]] && frags+=(../r5/configs/nss.config ../r5/configs/nss-router.config)
+            frags=(../r5/configs/common-router.config ../r5/configs/nss.config ../r5/configs/nss-router.config)
           fi
           cat "${frags[@]}" >.config
           make defconfig
@@ -212,9 +193,9 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: src/dl
-          key: dl-r5-${{ matrix.flavour }}-none
+          key: dl-r5-nss-none
           restore-keys: |
-            dl-r5-${{ matrix.flavour }}-
+            dl-r5-nss-
             dl-r5-
 
       - name: Download sources
@@ -238,7 +219,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: src/dl
-          key: dl-r5-${{ matrix.flavour }}-${{ matrix.role }}-${{ github.run_id }}
+          key: dl-r5-nss-${{ matrix.role }}-${{ github.run_id }}
 
       - name: Compute ccache key
         if: steps.sel.outputs.run == '1'
@@ -289,7 +270,7 @@ jobs:
         if: steps.sel.outputs.run == '1'
         uses: actions/upload-artifact@v7
         with:
-          name: img-${{ matrix.flavour }}-${{ matrix.role }}
+          name: img-nss-${{ matrix.role }}
           path: dist/
           if-no-files-found: error
           retention-days: 5
@@ -305,7 +286,6 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ needs.prepare.outputs.tag }}
       DAY: ${{ needs.prepare.outputs.date }}
-      MAIN_SHA: ${{ needs.prepare.outputs.main }}
       NSS_SHA: ${{ needs.prepare.outputs.nss }}
     steps:
       - name: Collect images
@@ -323,14 +303,12 @@ jobs:
           bins=(openwrt-r5-*.bin)
           if [[ ${#bins[@]} -eq 0 ]]; then echo "::error::no image was built"; exit 1; fi
           sha256sum openwrt-r5-*.bin >sha256.txt
-          want="${{ inputs.flavour || 'both' }}"; wantr="${{ inputs.role || 'both' }}"
+          wantr="${{ inputs.role || 'all' }}"
           desc() {
             case "$1" in
               nss-ap)      echo "Access point (NSS). Both jacks bridged, address from your router, no firewall / DHCP server. ~930 Mbit/s on 5 GHz." ;;
               nss-zapret)  echo "Access point (NSS) as nss-ap, plus zapret and DNS over HTTPS installed but **off**: no strategy and no resolver preset (GUIDE.md)." ;;
               nss-router)  echo "Router (NSS). WAN jack = wan (DHCP, PPPoE), LAN + Wi-Fi = 192.168.1.1, firewall, DHCP server. Not tested on hardware." ;;
-              main-ap)     echo "Access point, upstream OpenWrt without NSS. ~360-400 Mbit/s on 5 GHz." ;;
-              main-router) echo "Router, upstream OpenWrt without NSS. Not tested on hardware." ;;
             esac
           }
           missing=()
@@ -339,9 +317,9 @@ jobs:
             echo
             echo "| Image | First install (stock web UI) | Update (OpenWrt) | |"
             echo "|---|---|---|---|"
-            for img in nss-ap nss-zapret nss-router main-ap main-router; do
-              f=${img%%-*}; r=${img#*-}
-              [[ ( "$want" == both || "$want" == "$f" ) && ( "$wantr" == both || "$wantr" == "$r" ) ]] || continue
+            for img in nss-ap nss-zapret nss-router; do
+              r=${img#*-}
+              [[ "$wantr" == all || "$wantr" == "$r" ]] || continue
               if [[ -f "openwrt-r5-${img}-factory.bin" ]]; then
                 echo "| **${img}** | \`openwrt-r5-${img}-factory.bin\` | \`openwrt-r5-${img}-sysupgrade.bin\` | $(desc "$img") |"
               else
@@ -350,7 +328,7 @@ jobs:
             done
             echo
             if [[ ${#missing[@]} -gt 0 ]]; then echo "**Not in this release (build failed):** ${missing[*]}"; echo; fi
-            echo "- upstream: openwrt/openwrt \`${MAIN_BRANCH}\` @ \`${MAIN_SHA:0:7}\`; kuncy7/openwrt-nss-edma \`${NSS_BRANCH}\` @ \`${NSS_SHA:0:7}\`"
+            echo "- upstream: kuncy7/openwrt-nss-edma \`${NSS_BRANCH}\` @ \`${NSS_SHA:0:7}\`"
             echo "- this repository @ \`${GITHUB_SHA:0:7}\` (patches, \`configs/\`); \`diffconfig-*.txt\`: package selection of each image"
             echo "- Wi-Fi off on first boot. Switching between AP and router images: flash without keeping settings. See the README (*Install*, *Recovery*)."
             echo "- Not tested on hardware before publishing: automatic build. Experimental."
@@ -367,7 +345,7 @@ jobs:
           set -euo pipefail
           gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,createdAt \
             | jq -r --argjson keep "$KEEP_RELEASES" \
-                '[.[] | select(.tagName | test("^r5-[0-9.]+-m[0-9a-f]{7}-n[0-9a-f]{7}-r[0-9a-f]{7}(-run[0-9]+)?$"))] | sort_by(.createdAt) | reverse | .[$keep:][] | .tagName' \
+                '[.[] | select(.tagName | test("^r5-[0-9.]+-(m[0-9a-f]{7}-)?n[0-9a-f]{7}-r[0-9a-f]{7}(-run[0-9]+)?$"))] | sort_by(.createdAt) | reverse | .[$keep:][] | .tagName' \
             | while read -r old; do echo "delete $old"; gh release delete "$old" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag; done
 
       - name: Fail the run if an image is missing
