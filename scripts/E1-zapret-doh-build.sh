@@ -25,7 +25,7 @@ make defconfig >/dev/null 2>&1
 echo "== forbidden (must be empty):"
 grep -E "^CONFIG_PACKAGE_(firewall|firewall4|dnsmasq.*|odhcpd.*|ppp|luci-app-firewall|luci-light|luci-ssl)=y" .config || echo "(none)"
 echo "== new:"
-grep -E "^CONFIG_PACKAGE_(zapret-ap|ap-doh|https-dns-proxy|luci-app-https-dns-proxy|nftables.*|kmod-nft-(queue|bridge|nat)|kmod-nfnetlink-queue|libnetfilter-queue|curl|kmod-qca-nss-ecm)=y" .config
+grep -E "^CONFIG_PACKAGE_(zapret-ap|ap-doh|https-dns-proxy|luci-app-https-dns-proxy|nftables.*|kmod-nft-(queue|bridge|nat)|kmod-nfnetlink-queue|libnetfilter-queue|curl|kmod-qca-nss-ecm|wpad.*|usteer)=y" .config
 
 make package/zapret-ap/download V=s > ~/r5work/zapret-dl.log 2>&1 || { tail -20 ~/r5work/zapret-dl.log; exit 1; }
 make -j16 > ~/r5work/zapret-build.log 2>&1 || make -j1 V=s > ~/r5work/zapret-build-v.log 2>&1 || { echo "FAILED"; grep -nE "error|Error" ~/r5work/zapret-build-v.log | tail -20; tail -30 ~/r5work/zapret-build-v.log; exit 1; }
