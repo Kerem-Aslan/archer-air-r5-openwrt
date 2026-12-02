@@ -86,12 +86,10 @@ on, the image behaves like the plain AP image. Setup steps:
   - Strategy: `cd /opt/zapret && FWTYPE=nftables ./blockcheck.sh` finds one
     for your ISP; it goes into `/etc/config/zapret-ap` (`list opt`, examples
     in the file).
-  - `hostlist_mode all` (default): applied to every connection, so a blocked
-    site opens on the first try (exceptions go to
-    `/etc/zapret-ap/hosts-exclude.txt`). With a strategy that sends fake
-    packets, use `auto`: only `hosts-user.txt` and domains `nfqws` finds
-    blocked by itself; the first visit of a new blocked site then fails and a
-    reload works.
+  - `hostlist_mode auto` (default): only `hosts-user.txt` and domains `nfqws`
+    finds blocked by itself; the first visit of a new blocked site fails and a
+    reload works. `all` applies it to every connection (exceptions go to
+    `/etc/zapret-ap/hosts-exclude.txt`).
   - `wired 1` (default, used once zapret is on): the switch stops bridging the
     two jacks by itself, so wired clients pass the CPU too (kernel patch
     `port/zapret/kernel/`, `rtl8365mb bridge_offload=0`). `0`: Wi-Fi only.

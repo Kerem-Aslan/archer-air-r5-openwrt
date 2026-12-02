@@ -117,7 +117,7 @@ Example: for the AP image, `openwrt-r5-nss-ap-factory.bin` first, later
    Enter a site that your ISP blocks. At the end the script lists the
    strategies that work, such as
    `--dpi-desync=multisplit --dpi-desync-split-pos=2`. Prefer one without
-   `fake` (it works with `hostlist_mode all`, below).
+   `fake`.
 2. Put it into `/etc/config/zapret-ap` and switch zapret on. The file has
    commented examples; from the command line:
 
@@ -132,13 +132,12 @@ Example: for the AP image, `openwrt-r5-nss-ap-factory.bin` first, later
 
    Later strategy changes only need `/etc/init.d/zapret-ap restart`.
 
-- `option hostlist_mode 'all'` (default): every connection gets the strategy,
-  so blocked sites open on the first try. Sites that break go into
-  `/etc/zapret-ap/hosts-exclude.txt`.
-- Use `'auto'` if your strategy sends fake packets. It applies only to the
+- `option hostlist_mode 'auto'` (default): the strategy applies only to the
   domains in `/etc/zapret-ap/hosts-user.txt` (one per line) and to the domains
-  that zapret detects as blocked. The first visit to a newly blocked site then
+  that zapret detects as blocked. The first visit to a newly blocked site
   fails, and a reload works.
+- `'all'`: every connection gets the strategy, so blocked sites open on the
+  first try. Sites that break go into `/etc/zapret-ap/hosts-exclude.txt`.
 - `option wired '0'`: Wi-Fi clients only, and the switch keeps forwarding
   between the two jacks by itself.
 
