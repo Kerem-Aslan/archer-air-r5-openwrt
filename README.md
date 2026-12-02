@@ -9,6 +9,9 @@ UI, without opening the case or UART**. Images for use as an **access point**
 > Read *Recovery* before you flash, and keep the official TP-Link firmware
 > file at hand.
 
+**Not sure which image you need, or how to set it up? See [GUIDE.md](GUIDE.md)**
+(image choice, limits, setup, using the R5's DNS for the whole network).
+
 ## Downloads (Releases)
 
 Two bases x two roles, plus an NSS AP image with zapret and DNS over HTTPS:
@@ -29,6 +32,11 @@ Two bases x two roles, plus an NSS AP image with zapret and DNS over HTTPS:
 Wi-Fi is **off** on first boot in all images, as on every OpenWrt image.
 Included everywhere: LuCI (also https), zram-swap, usteer, WireGuard (kmod,
 tools, LuCI), iperf3, ethtool, ip-full, tcpdump-mini, htop, perf.
+
+All images use the full hostapd (`wpad-mbedtls`), so 802.11k/v work: for
+usteer band steering set `option ieee80211k '1'` and `option bss_transition '1'`
+on the `wifi-iface` sections (wpad-basic would refuse `bss_transition` and the
+interface would not come up).
 
 Router notes: if your modem also uses `192.168.1.0/24`, change the R5's LAN
 address first (*Network -> Interfaces -> lan*). With NSS, keep *Software flow
@@ -68,9 +76,10 @@ anything installed on the clients.
     wired clients pass the CPU too (kernel patch
     `port/zapret/kernel/`, `rtl8365mb bridge_offload=0`). `0`: Wi-Fi only.
     Changing it needs a reboot.
-- **DoH**: `https-dns-proxy` (Cloudflare; LuCI: *Services -> HTTPS DNS
-  Proxy*). Plain DNS (port 53) from the clients is answered by it, whatever
-  server they ask. Clients with their own encrypted DNS (Android Private DNS,
+- **DoH**: `https-dns-proxy` (Cloudflare by default; LuCI: *Services -> HTTPS
+  DNS Proxy*; which provider is fastest depends on the ISP, see
+  [GUIDE.md](GUIDE.md#change-the-doh-provider)). Plain DNS (port 53) from the
+  clients is answered by it, whatever server they ask. Clients with their own encrypted DNS (Android Private DNS,
   browser DoH) keep using it. If the proxy is not running, DNS goes to the
   main router as before.
 
@@ -154,6 +163,7 @@ It is the Archer AX55 v1 / AX5x-256M design with two jacks.
 
 | Path | Content |
 |---|---|
+| `GUIDE.md` | which image for which situation, limits, setup and optional settings |
 | `patches/openwrt-main/` | 5 commits for OpenWrt main (base commit in `BASE`) |
 | `patches/openwrt-nss-edma/` | 2 commits for kuncy7/openwrt-nss-edma, also sent as [PR #99](https://github.com/kuncy7/openwrt-nss-edma/pull/99) |
 | `port/clean/`, `port/nss/` | DTS, boot guard, AP first-boot defaults (`90-r5-ap-mode`), low-memory sysctls, optional personal Wi-Fi defaults |

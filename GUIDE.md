@@ -1,0 +1,228 @@
+# Archer Air R5 v1: which image, what it can't do, how to set it up
+
+This guide picks the image for your situation, lists the limits of each one and
+walks through the setup. Image files are on the
+[Releases](https://github.com/Kerem-Aslan/archer-air-r5-openwrt/releases) page;
+the [README](README.md) has the hardware details, install and recovery steps.
+
+## 1. Pick an image
+
+```mermaid
+flowchart TD
+    Q1{"Should the R5 be your router?<br/>(modem in bridge mode, R5 does<br/>PPPoE / DHCP / firewall)"}
+    Q1 -- yes --> R["Router image<br/><b>nss-router-*</b><br/>(not tested on hardware)"]
+    Q1 -- "no, it sits behind<br/>my modem/router" --> Q2{"Does your ISP block sites?<br/>(DNS answers point to a block page,<br/>or HTTPS connections get reset)"}
+    Q2 -- no --> A["AP image<br/><b>nss-ap-*</b>"]
+    Q2 -- yes --> Z["AP + zapret + DoH<br/><b>nss-zapret-*</b> / <b>nss-ap-zapret-*</b>"]
+```
+
+| Your situation | Image | Notes |
+|---|---|---|
+| Extend Wi-Fi / add a jack behind an existing modem or router | `nss-ap-*` | Tested. Your modem keeps doing DHCP, DNS and the firewall. |
+| Same, and your ISP blocks sites by DNS or by DPI (TLS SNI) | `nss-zapret-*` (CI) or `nss-ap-zapret-*` (built and tested by hand) | Tested. Every client of the R5 gets the bypass and encrypted DNS without installing anything. |
+| The R5 is your only router (fibre/DSL modem in bridge mode, PPPoE or DHCP WAN) | `nss-router-*` | **Not tested on hardware yet.** NSS also offloads PPPoE. |
+| You want plain upstream OpenWrt (no NSS firmware blobs) | `main-ap-*` / `main-router-*` | 5 GHz tops out at ~360-400 Mbit/s with the CPU at 100 %. Pick these only if an NSS image gives you trouble. |
+
+Each image comes as two files:
+
+- `…-factory.bin`: the first install, from the TP-Link web UI.
+- `…-sysupgrade.bin`: every later update, from OpenWrt (*System -> Backup / Flash Firmware*).
+
+## 2. Limits
+
+### All images
+
+- **256 MiB RAM.** About 30-40 MB is free on the AP images. There is no room
+  for AdGuard Home, Pi-hole, Docker or other large services. Small packages are fine.
+- **No `kmod-*` packages from the OpenWrt feeds.** The kernel is a custom
+  build. Userspace packages (`apk add …` / LuCI *Software*) work.
+- **Wi-Fi is off after the first install**, as on every OpenWrt image.
+- **Automatic (CI) releases are not tested on hardware** before they are
+  published. Hand-built releases say "tested" in their title.
+- **Install from the stock firmware with `factory.bin` only.** The TP-Link
+  recovery page (U-Boot) accepts only official TP-Link files.
+- **Switching between AP and router images: don't keep settings**
+  (`sysupgrade -n`). The two configurations don't mix.
+- **5 GHz at 160 MHz on channel 36** overlaps radar (DFS) channels. After every
+  boot or Wi-Fi restart, 5 GHz waits 60 s. If radar is detected, it moves to
+  another channel. 80 MHz avoids this.
+
+### AP images
+
+- **No DHCP server and no firewall on the R5.** Your main router provides both.
+  The R5 gets its own address from your router by DHCP, under the hostname
+  `ArcherAirR5`. If no address comes, it falls back to `192.168.10.1`.
+- **Device names in LuCI show up only as MAC/IP addresses.** The names live in
+  your main router's DHCP table. To show names, add them to `/etc/ethers` on the
+  R5 (`aa:bb:cc:dd:ee:ff  my-laptop`).
+- **Both jacks are equal:** either one can go to your router.
+
+### AP + zapret + DoH
+
+- **Only traffic that passes through the R5 is bypassed.** That means devices on
+  the R5's Wi-Fi or on its free jack. Devices connected straight to your modem
+  are not covered. Section 4 lists what you can do for them.
+- **The bypass strategy is ISP-specific.** The default (`multisplit`, position 2)
+  was found on a Turkish ISP. On another ISP, run `blockcheck` (section 3).
+- **Clients with their own encrypted DNS skip the R5's DNS.** That covers
+  Android *Private DNS*, iOS profiles, and browser *Secure DNS* set to a fixed
+  provider. They still get zapret, just not the R5's DoH. That is fine as long
+  as their own DNS is not the ISP's.
+- **One DoH provider, no failover.** If it is down, R5 clients lose DNS until
+  you switch to another provider (section 3).
+- **`wired 1` (default) stops the switch from bridging the two jacks itself.**
+  Wired traffic then passes the CPU, where NSS still accelerates it (measured
+  ~650 Mbit/s at ~5 % CPU). Set `wired 0` if you only need the bypass on Wi-Fi.
+- **Memory:** ~28-38 MB free, also during speed tests. Don't add large services.
+
+### Router images
+
+- **Not tested on hardware.** Keep the official TP-Link firmware at hand and
+  read *Recovery* in the README first.
+- **If your modem also uses `192.168.1.0/24`,** change the R5's LAN address
+  before you connect it.
+- **With NSS, leave *Software flow offloading* off.** It disables the NSS
+  acceleration.
+
+## 3. Setup
+
+### AP (also the base for AP + zapret + DoH)
+
+1. Install `…-factory.bin` from the TP-Link UI
+   (*Advanced -> System -> Firmware Update*) and wait ~3 minutes.
+2. Connect either jack of the R5 to your router. Find `ArcherAirR5` in your
+   router's client list and open that address in a browser.
+3. *System -> Administration*: set a root password.
+4. *Network -> Wireless*: set country, SSID and key on both radios, then enable them.
+5. In your router, **reserve the R5's address** (static DHCP lease). You need
+   this if other devices will use the R5 as their DNS server (section 4).
+
+### Check that zapret and DoH run
+
+From an SSH session (`ssh root@<R5 address>`):
+
+```sh
+/etc/init.d/zapret-ap status                       # running
+nft list tables                                    # bridge zapret_ap, bridge ap_doh, inet ap_doh
+cat /proc/sys/net/ecm/ecm_classifier_default/accel_delay_pkts   # 12
+nslookup -port=5053 example.com 127.0.0.1          # answer from the DoH proxy
+```
+
+Then open a blocked site on a phone that is connected to the R5's Wi-Fi.
+
+### Find the zapret strategy for your ISP
+
+```sh
+cd /opt/zapret && FWTYPE=nftables ./blockcheck.sh
+```
+
+Enter a site that your ISP blocks, then wait. At the end the script prints the
+strategies that work, such as `--dpi-desync=multisplit --dpi-desync-split-pos=2`.
+Put that text into the `list opt` lines of `/etc/config/zapret-ap`, keeping
+`--filter-tcp=… <HOSTLIST>` at the start of each line and `--new` at the end.
+Then restart zapret:
+
+```sh
+/etc/init.d/zapret-ap restart
+```
+
+- `option hostlist_mode 'all'` (default): every connection gets the strategy,
+  so blocked sites open on the first try. Sites that break go into
+  `/etc/zapret-ap/hosts-exclude.txt`.
+- Use `'auto'` if your strategy sends fake packets. It applies only to
+  `hosts-user.txt` and to the domains that zapret detects as blocked. The first
+  visit to a newly blocked site then fails, and a reload works.
+
+### Change the DoH provider
+
+The default is Cloudflare. Which provider is fastest depends on your ISP's
+routing, so measure from the R5:
+
+```sh
+for u in cloudflare-dns.com dns.google dns.nextdns.io unfiltered.adguard-dns.com dns.quad9.net; do
+  printf '%-28s ' $u
+  curl -s -o /dev/null -o /dev/null -w '%{time_starttransfer}\n' \
+    "https://$u/dns-query?dns=AAABAAABAAAAAAAAB2V4YW1wbGUDY29tAAABAAE" \
+    "https://$u/dns-query?dns=AAABAAABAAAAAAAAB2V4YW1wbGUDY29tAAABAAE" \
+    -H 'accept: application/dns-message' | tail -1
+done
+```
+
+Each line shows the time in seconds for a query over an already open
+connection, which is how the proxy works (e.g. `0.021` = 21 ms). To switch, for
+example to NextDNS without an account:
+
+```sh
+uci set https-dns-proxy.@https-dns-proxy[0].resolver_url='https://dns.nextdns.io'
+uci set https-dns-proxy.@https-dns-proxy[0].bootstrap_dns='45.90.28.0,45.90.30.0,2a07:a8c0::,2a07:a8c1::'
+uci commit https-dns-proxy && /etc/init.d/https-dns-proxy restart
+```
+
+LuCI: *Services -> HTTPS DNS Proxy*. For ad blocking, pick a filtering
+provider's URL instead, such as AdGuard DNS or NextDNS with your account
+profile. This costs no RAM on the R5.
+
+## 4. Devices that are not connected to the R5
+
+You have three options. The first is the easiest:
+
+1. **Move them to the R5's Wi-Fi.** They then get everything: zapret, DoH and IPv6.
+2. **DNS only, for the whole network:** in your main router's DHCP settings,
+   set the DNS server to the R5's (reserved) address. Every device then gets
+   the R5's DoH answers, which removes DNS-based blocking. Sites blocked by
+   DPI (SNI) stay blocked for these devices.
+   - **Secondary DNS:** if you want a fallback for when the R5 is off, use a
+     public resolver such as `1.1.1.1`, **never the ISP's DNS or the router
+     itself**. Clients also ask the secondary at random, so a poisoned
+     secondary makes blocked sites fail now and then.
+   - **IPv6:** your router may also announce the ISP's IPv6 DNS servers.
+     Devices that use those skip the R5. Turn off that announcement in the
+     router's IPv6 LAN settings if it offers the option.
+   - **The R5's own DNS:** keep its own lookups away from itself, so that NTP
+     and package updates keep working:
+     `uci set network.lan.peerdns=0; uci add_list network.lan.dns=<router address>; uci commit network`
+     (takes effect after the next restart).
+3. **Gateway via the R5:** not supported out of the box. A device whose
+   default gateway is the R5 would need an extra nftables rule for routed
+   traffic and `send_redirects=0`. It also loses internet whenever the R5 is
+   down, and its IPv6 still goes around the R5.
+
+## 5. Optional settings
+
+| What | How | Cost |
+|---|---|---|
+| Band steering (move clients from 2.4 to 5 GHz without dropping them) | On each `wifi-iface` in `/etc/config/wireless`: `option ieee80211k '1'` and `option bss_transition '1'`, then `wifi reload`. usteer is preinstalled. | None. Needs the full hostapd (`wpad-mbedtls`), which every image ships. With `wpad-basic` the interface would not come up. |
+| Quieter log | `uci set usteer.@usteer[0].debug_level=1; uci commit usteer; /etc/init.d/usteer restart` | None. The log (128 KB) otherwise fills with connect/disconnect lines. |
+| No 60 s 5 GHz delay after boot | *Network -> Wireless -> radio1*: width 80 MHz (channels 36-48) | Lower top speed for close-range clients. |
+| Bridge STP | Leave it off on the AP (*Network -> Interfaces -> Devices -> br-lan*) | With STP on, every Wi-Fi restart blocks the port for 16 s. |
+| Status LED off at night | See below | None |
+
+Status LED off from 21:00 to 06:00:
+
+```sh
+cat > /etc/led-night.sh <<'EOF'
+#!/bin/sh
+# usage: led-night.sh [on|off]   (no argument: pick by current hour)
+L=/sys/class/leds/blue:status
+case "$1" in on) v=1 ;; off) v=0 ;;
+*) h=$(date +%H); h=${h#0}; if [ "$h" -ge 21 ] || [ "$h" -lt 6 ]; then v=0; else v=1; fi ;; esac
+echo none > $L/trigger; echo $v > $L/brightness
+EOF
+chmod 755 /etc/led-night.sh
+printf '0 21 * * * /etc/led-night.sh off\n0 6 * * * /etc/led-night.sh on\n' >> /etc/crontabs/root
+sed -i '/^exit 0/i (sleep 90; /etc/led-night.sh) \&' /etc/rc.local   # after boot sets the LED
+echo /etc/led-night.sh >> /etc/sysupgrade.conf                       # keep it across updates
+/etc/init.d/cron restart
+```
+
+Set the time zone first (*System -> System*).
+
+## 6. Updating
+
+- Use `…-sysupgrade.bin` **of the same role**, with *Keep settings* on.
+  `/etc/config/*` is kept, so your Wi-Fi, zapret and DoH settings survive.
+- Files you added outside `/etc/config` survive only if they are listed in
+  `/etc/sysupgrade.conf`.
+- The update goes to the other flash slot, and the running one stays as a
+  fallback. If the new image doesn't come up, see *Recovery* in the README
+  (power-cycle 4 times).
