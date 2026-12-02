@@ -27,6 +27,15 @@ tcpdump-mini, htop, perf.
 You can't install `kmod-*` packages from the OpenWrt feeds on these images:
 the kernel is a custom build. Userspace packages are fine.
 
+## Automatic builds
+
+`.github/workflows/build.yml` builds both images every Monday (and on demand: *Actions -> Build
+Archer Air R5 images -> Run workflow*) from the current OpenWrt main and the current
+kuncy7/openwrt-nss-edma branch, with `patches/` and `configs/` from this repository, and
+publishes them as pre-releases tagged `<main|nss>-ap-<date>-<upstream>-<repo>`. A run is
+skipped when nothing changed; the newest 4 automatic releases per image are kept. These builds
+are not tested on hardware before they are published; the hand-made releases are.
+
 ## Hardware
 
 | | |
@@ -86,6 +95,7 @@ It is the Archer AX55 v1 / AX5x-256M design with two jacks.
 | `patches/openwrt-main/` | 5 commits for OpenWrt main (base commit in `BASE`) |
 | `patches/openwrt-nss-edma/` | 2 commits for kuncy7/openwrt-nss-edma, also sent as [PR #99](https://github.com/kuncy7/openwrt-nss-edma/pull/99) |
 | `port/clean/`, `port/nss/` | DTS, boot guard, AP first-boot defaults (`90-r5-ap-mode`), optional personal Wi-Fi defaults |
+| `configs/` | package selection (`common-ap.config`, `nss.config`), used by CI |
 | `port/ipq-wifi/` | board-2.bin files from the EU stock firmware |
 | `r5-analysis.md` | stock firmware analysis: container, flash layout, DTS, update path, U-Boot, results |
 | `notes/` | update-path and similar-device findings |
@@ -105,7 +115,7 @@ git checkout $(cat ../patches/openwrt-nss-edma/BASE) && git am ../patches/openwr
 
 ./scripts/feeds update -a && ./scripts/feeds install -a
 mkdir -p files/etc/uci-defaults && cp ../port/clean/90-r5-ap-mode files/etc/uci-defaults/
-# package selection: scripts/A1-build6-clean.sh (main), scripts/A4-nss-port-build.sh + A7/A9 (NSS)
+cat ../configs/common-ap.config > .config            # NSS: also ../configs/nss.config
 make defconfig && make -j$(nproc)
 ```
 
