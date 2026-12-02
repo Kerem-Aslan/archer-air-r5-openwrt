@@ -1,17 +1,18 @@
 name: Build Archer Air R5 images
 
-# Weekly (and on demand): take the current upstream tree, apply this repository's patches,
-# build the images and publish each as a pre-release.
+# Weekly (and on demand): take the current upstream trees, apply this repository's patches,
+# build the images and publish them together as one pre-release (one asset pair per image).
 #   flavour main: openwrt/openwrt main                  + patches/openwrt-main/
 #   flavour nss:  kuncy7/openwrt-nss-edma c3po-tag-8021q + patches/openwrt-nss-edma/ (+ configs/nss.config)
 #   role ap:      configs/common-ap.config + port/clean/90-r5-ap-mode (no firewall / DHCP server)
 #   role router:  configs/common-router.config (+ configs/nss-router.config on nss), OpenWrt defaults
 #   role zapret:  nss only - AP + configs/zapret.config: port/zapret (nfqws on the bridge, with the
-#                 rtl8365mb bridge_offload kernel patch) and port/ap-doh (DNS over HTTPS)
+#                 rtl8365mb bridge_offload kernel patch) and port/ap-doh (DNS over HTTPS); both are
+#                 installed but off, with no strategy and no resolver preset
 # All AP images get port/clean/95-r5-lowmem.conf, router images port/clean/95-r5-lowmem-router.conf.
-# A run is skipped when neither the upstream commit nor this repository changed since the last
-# release of that image (tag <flavour>-<role>-<date>-<upstream7>-<repo7>). A failed build (for
-# example a patch that no longer applies) fails the job, and GitHub mails the repository owner.
+# A run is skipped when neither upstream tree nor this repository changed since the last release
+# (tag r5-<date>-m<main7>-n<nss7>-r<repo7>). A failed build (for example a patch that no longer
+# applies) leaves its image out of the release and fails the run, and GitHub mails the owner.
 # Steps for disk space, source caching and download time limits follow
 # kuncy7/openwrt-nss-edma .github/workflows/build-ipq50xx.yml.
 
@@ -45,15 +46,48 @@ permissions:
 env:
   TARGET: qualcommax/ipq50xx
   DEVICE: tplink_archer-air-r5-v1
-  KEEP_RELEASES: "4"             # per flavour and role
+  KEEP_RELEASES: "4"             # automatic releases kept
+  MAIN_URL: https://github.com/openwrt/openwrt.git
+  MAIN_BRANCH: main
+  NSS_URL: https://github.com/kuncy7/openwrt-nss-edma.git
+  NSS_BRANCH: c3po-tag-8021q
 
 jobs:
+  prepare:
+    name: Upstream state
+    runs-on: ubuntu-26.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+    outputs:
+      main: ${{ steps.st.outputs.main }}
+      nss: ${{ steps.st.outputs.nss }}
+      tag: ${{ steps.st.outputs.tag }}
+      date: ${{ steps.st.outputs.date }}
+      skip: ${{ steps.st.outputs.skip }}
+    steps:
+      - name: Upstream commits and release tag
+        id: st
+        run: |
+          set -euo pipefail
+          m=$(git ls-remote "$MAIN_URL" "refs/heads/$MAIN_BRANCH" | cut -f1)
+          n=$(git ls-remote "$NSS_URL" "refs/heads/$NSS_BRANCH" | cut -f1)
+          d=$(date -u +%Y.%m.%d)
+          id="m${m:0:7}-n${n:0:7}-r${GITHUB_SHA:0:7}"
+          tags=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName')
+          skip=0
+          if [[ "${{ inputs.force || false }}" != true ]] && grep -qE -- "-${id}(-run[0-9]+)?$" <<<"$tags"; then
+            skip=1; echo "nothing changed since the last release ($id)" >>"$GITHUB_STEP_SUMMARY"
+          fi
+          tag="r5-${d}-${id}"
+          if grep -qxF -- "$tag" <<<"$tags"; then tag="${tag}-run${GITHUB_RUN_NUMBER}"; fi
+          { echo "main=$m"; echo "nss=$n"; echo "date=$d"; echo "tag=$tag"; echo "skip=$skip"; } >>"$GITHUB_OUTPUT"
+
   build:
     name: Build ${{ matrix.flavour }}-${{ matrix.role }}
+    needs: prepare
+    if: needs.prepare.outputs.skip == '0'
     runs-on: ubuntu-26.04
     timeout-minutes: 360
-    permissions:
-      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -63,7 +97,6 @@ jobs:
           - flavour: nss
             role: zapret
     env:
-      GH_TOKEN: ${{ github.token }}
       FLAVOUR: ${{ matrix.flavour }}
       ROLE: ${{ matrix.role }}
     steps:
@@ -85,32 +118,24 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$FLAVOUR" == main ]]; then
-            url=https://github.com/openwrt/openwrt.git; branch=main; patches=r5/patches/openwrt-main
+            url=$MAIN_URL; branch=$MAIN_BRANCH; sha=${{ needs.prepare.outputs.main }}; patches=r5/patches/openwrt-main
           else
-            url=https://github.com/kuncy7/openwrt-nss-edma.git; branch=c3po-tag-8021q; patches=r5/patches/openwrt-nss-edma
+            url=$NSS_URL; branch=$NSS_BRANCH; sha=${{ needs.prepare.outputs.nss }}; patches=r5/patches/openwrt-nss-edma
           fi
           git clone --branch "$branch" --single-branch "$url" src   # full history: getver.sh needs it
-          up=$(git -C src rev-parse --short=7 HEAD); me=$(git -C r5 rev-parse --short=7 HEAD)
-          echo "upstream=$up" >>"$GITHUB_OUTPUT"; echo "repo=$me" >>"$GITHUB_OUTPUT"
-          echo "patches=$patches" >>"$GITHUB_OUTPUT"; echo "url=$url" >>"$GITHUB_OUTPUT"; echo "branch=$branch" >>"$GITHUB_OUTPUT"
-          if [[ "${{ inputs.force || false }}" != true ]] && \
-             gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName' \
-               | grep -qE "^${FLAVOUR}-${ROLE}-.*-${up}-${me}$"; then
-            echo "skip=1" >>"$GITHUB_OUTPUT"
-            echo "nothing changed since the last ${FLAVOUR}-${ROLE} release (upstream $up, repo $me)" >>"$GITHUB_STEP_SUMMARY"
-          else
-            echo "skip=0" >>"$GITHUB_OUTPUT"
-          fi
+          git -C src checkout -q "$sha"                             # the commit the release is named after
+          echo "upstream=$(git -C src rev-parse --short=7 HEAD)" >>"$GITHUB_OUTPUT"
+          echo "patches=$patches" >>"$GITHUB_OUTPUT"
 
       - name: Free disk space
-        if: steps.sel.outputs.run == '1' && steps.src.outputs.skip == '0'
+        if: steps.sel.outputs.run == '1'
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
           sudo docker image prune --all --force >/dev/null 2>&1 || true
           df -h / | tail -1
 
       - name: Install build dependencies
-        if: steps.sel.outputs.run == '1' && steps.src.outputs.skip == '0'
+        if: steps.sel.outputs.run == '1'
         run: |
           sudo apt-get update || true
           sudo apt-get install -y build-essential bzip2 file flex bison g++ gawk gcc gettext git glibc-source \
@@ -118,7 +143,7 @@ jobs:
             device-tree-compiler   # fdtget: scripts/fit-dup-config.sh (R5 FIT image)
 
       - name: Apply patches
-        if: steps.sel.outputs.run == '1' && steps.src.outputs.skip == '0'
+        if: steps.sel.outputs.run == '1'
         working-directory: src
         run: |
           set -euo pipefail
@@ -140,14 +165,14 @@ jobs:
           git log --oneline -8
 
       - name: Feeds
-        if: steps.sel.outputs.run == '1' && steps.src.outputs.skip == '0'
+        if: steps.sel.outputs.run == '1'
         working-directory: src
         run: |
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
       - name: Assemble .config and overlay
-        if: steps.sel.outputs.run == '1' && steps.src.outputs.skip == '0'
+        if: steps.sel.outputs.run == '1'
         working-directory: src
         run: |
           set -euo pipefail
@@ -182,7 +207,7 @@ jobs:
           ./scripts/diffconfig.sh >diffconfig.txt
 
       - name: Restore source archives
-        if: steps.sel.outputs.run == '1' && steps.src.outputs.skip == '0'
+        if: steps.sel.outputs.run == '1'
         id: dl-restore
         uses: actions/cache/restore@v6
         with:
@@ -193,7 +218,7 @@ jobs:
             dl-r5-
 
       - name: Download sources
-        if: steps.sel.outputs.run == '1' && steps.src.outputs.skip == '0'
+        if: steps.sel.outputs.run == '1'
         working-directory: src
         timeout-minutes: 75
         env:
@@ -209,14 +234,14 @@ jobs:
           echo "::error::sources could not be downloaded"; exit 1
 
       - name: Save source archives
-        if: steps.sel.outputs.run == '1' && steps.src.outputs.skip == '0'
+        if: steps.sel.outputs.run == '1'
         uses: actions/cache/save@v6
         with:
           path: src/dl
           key: dl-r5-${{ matrix.flavour }}-${{ matrix.role }}-${{ github.run_id }}
 
       - name: Compute ccache key
-        if: steps.sel.outputs.run == '1' && steps.src.outputs.skip == '0'
+        if: steps.sel.outputs.run == '1'
         id: ccache
         working-directory: src
         run: |
@@ -225,7 +250,7 @@ jobs:
           echo "CONFIG_CCACHE=y" >>.config; make defconfig >/dev/null
 
       - name: Restore ccache
-        if: steps.sel.outputs.run == '1' && steps.src.outputs.skip == '0'
+        if: steps.sel.outputs.run == '1'
         uses: actions/cache@v6
         with:
           path: src/.ccache
@@ -233,7 +258,7 @@ jobs:
           restore-keys: ${{ steps.ccache.outputs.prefix }}
 
       - name: Build
-        if: steps.sel.outputs.run == '1' && steps.src.outputs.skip == '0'
+        if: steps.sel.outputs.run == '1'
         working-directory: src
         env:
           CCACHE_COMPILERCHECK: content
@@ -246,8 +271,8 @@ jobs:
           fi
           df -h / | tail -1
 
-      - name: Check and publish
-        if: steps.sel.outputs.run == '1' && steps.src.outputs.skip == '0'
+      - name: Check and stage
+        if: steps.sel.outputs.run == '1'
         working-directory: src
         run: |
           set -euo pipefail
@@ -255,39 +280,98 @@ jobs:
           fac=$(ls "$out"/openwrt-*-"${DEVICE}"-squashfs-factory.bin); sys=$(ls "$out"/openwrt-*-"${DEVICE}"-squashfs-sysupgrade.bin)
           python3 ../r5/scripts/r5fwup.py validate "$fac" | tee validate.txt
           grep -q "RESULT: PASS" validate.txt
-          (cd "$out" && sha256sum "$(basename "$fac")" "$(basename "$sys")") >sha256.txt
-          up=${{ steps.src.outputs.upstream }}; me=${{ steps.src.outputs.repo }}
-          tag="${FLAVOUR}-${ROLE}-$(date -u +%Y.%m.%d)-${up}-${me}"
-          case "$ROLE" in ap) what=AP ;; zapret) what="AP + zapret + DoH" ;; *) what=router ;; esac
-          if [[ "$FLAVOUR" == nss ]]; then title="NSS ${what} image $(date -u +%Y.%m.%d)"; else title="Main ${what} image $(date -u +%Y.%m.%d) (no NSS)"; fi
+          mkdir -p ../dist
+          cp "$fac" "../dist/openwrt-r5-${FLAVOUR}-${ROLE}-factory.bin"
+          cp "$sys" "../dist/openwrt-r5-${FLAVOUR}-${ROLE}-sysupgrade.bin"
+          cp diffconfig.txt "../dist/diffconfig-${FLAVOUR}-${ROLE}.txt"
+
+      - name: Upload image
+        if: steps.sel.outputs.run == '1'
+        uses: actions/upload-artifact@v7
+        with:
+          name: img-${{ matrix.flavour }}-${{ matrix.role }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 5
+
+  release:
+    name: Publish release
+    needs: [prepare, build]
+    if: ${{ !cancelled() && needs.prepare.outputs.skip == '0' }}
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      DAY: ${{ needs.prepare.outputs.date }}
+      MAIN_SHA: ${{ needs.prepare.outputs.main }}
+      NSS_SHA: ${{ needs.prepare.outputs.nss }}
+    steps:
+      - name: Collect images
+        uses: actions/download-artifact@v8
+        with:
+          pattern: img-*
+          merge-multiple: true
+          path: dist
+
+      - name: Publish one release with every image
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          bins=(openwrt-r5-*.bin)
+          if [[ ${#bins[@]} -eq 0 ]]; then echo "::error::no image was built"; exit 1; fi
+          sha256sum openwrt-r5-*.bin >sha256.txt
+          want="${{ inputs.flavour || 'both' }}"; wantr="${{ inputs.role || 'both' }}"
+          desc() {
+            case "$1" in
+              nss-ap)      echo "Access point (NSS). Both jacks bridged, address from your router, no firewall / DHCP server. ~930 Mbit/s on 5 GHz." ;;
+              nss-zapret)  echo "Access point (NSS) as nss-ap, plus zapret and DNS over HTTPS installed but **off**: no strategy and no resolver preset (GUIDE.md)." ;;
+              nss-router)  echo "Router (NSS). WAN jack = wan (DHCP, PPPoE), LAN + Wi-Fi = 192.168.1.1, firewall, DHCP server. Not tested on hardware." ;;
+              main-ap)     echo "Access point, upstream OpenWrt without NSS. ~360-400 Mbit/s on 5 GHz." ;;
+              main-router) echo "Router, upstream OpenWrt without NSS. Not tested on hardware." ;;
+            esac
+          }
+          missing=()
           {
-            echo "Automatic build of the **${FLAVOUR} ${what}** image for the TP-Link Archer Air R5 v1."
+            echo "Automatic build of the TP-Link Archer Air R5 v1 images. Which one you need, and how to set it up: [GUIDE.md](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/GUIDE.md)."
             echo
-            echo "- upstream: ${{ steps.src.outputs.url }} \`${{ steps.src.outputs.branch }}\` @ \`${up}\`"
-            echo "- this repository @ \`${me}\` (patches, \`configs/\`)"
-            if [[ "$ROLE" == ap ]]; then
-              echo "- AP defaults: both jacks bridged, DHCP client, no firewall / DHCP server. Wi-Fi off on first boot."
-            elif [[ "$ROLE" == zapret ]]; then
-              echo "- AP defaults as the AP image, plus zapret (nfqws) on the bridge and DNS over HTTPS for the clients. The default zapret strategy was found on a Turkish ISP: run blockcheck for yours (README, *AP + zapret + DoH*)."
-              echo "- Wi-Fi off on first boot."
-            else
-              echo "- Router defaults: WAN jack = wan (DHCP, PPPoE available), LAN jack + Wi-Fi = 192.168.1.1, firewall, DHCP server. Wi-Fi off on first boot."
-            fi
-            echo "- Switching between AP and router images: flash without keeping settings. See the README (*Install*, *Recovery*)."
+            echo "| Image | First install (stock web UI) | Update (OpenWrt) | |"
+            echo "|---|---|---|---|"
+            for img in nss-ap nss-zapret nss-router main-ap main-router; do
+              f=${img%%-*}; r=${img#*-}
+              [[ ( "$want" == both || "$want" == "$f" ) && ( "$wantr" == both || "$wantr" == "$r" ) ]] || continue
+              if [[ -f "openwrt-r5-${img}-factory.bin" ]]; then
+                echo "| **${img}** | \`openwrt-r5-${img}-factory.bin\` | \`openwrt-r5-${img}-sysupgrade.bin\` | $(desc "$img") |"
+              else
+                missing+=("$img")
+              fi
+            done
+            echo
+            if [[ ${#missing[@]} -gt 0 ]]; then echo "**Not in this release (build failed):** ${missing[*]}"; echo; fi
+            echo "- upstream: openwrt/openwrt \`${MAIN_BRANCH}\` @ \`${MAIN_SHA:0:7}\`; kuncy7/openwrt-nss-edma \`${NSS_BRANCH}\` @ \`${NSS_SHA:0:7}\`"
+            echo "- this repository @ \`${GITHUB_SHA:0:7}\` (patches, \`configs/\`); \`diffconfig-*.txt\`: package selection of each image"
+            echo "- Wi-Fi off on first boot. Switching between AP and router images: flash without keeping settings. See the README (*Install*, *Recovery*)."
             echo "- Not tested on hardware before publishing: automatic build. Experimental."
             echo
             echo '```'; cat sha256.txt; echo '```'
           } >notes.md
-          cp diffconfig.txt "diffconfig-${FLAVOUR}-${ROLE}.txt"
-          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
-            --title "$title" --notes-file notes.md "$fac" "$sys" sha256.txt "diffconfig-${FLAVOUR}-${ROLE}.txt"
-          echo "published $tag" >>"$GITHUB_STEP_SUMMARY"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
+            --title "Archer Air R5 images ${DAY}" --notes-file notes.md \
+            openwrt-r5-*.bin diffconfig-*.txt sha256.txt
+          echo "published $TAG" >>"$GITHUB_STEP_SUMMARY"
 
       - name: Prune old automatic releases
-        if: steps.sel.outputs.run == '1' && steps.src.outputs.skip == '0'
         run: |
           set -euo pipefail
           gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,createdAt \
-            | jq -r --arg re "^${FLAVOUR}-${ROLE}-[0-9.]+-[0-9a-f]{7}-[0-9a-f]{7}$" --argjson keep "$KEEP_RELEASES" \
-                '[.[] | select(.tagName | test($re))] | sort_by(.createdAt) | reverse | .[$keep:][] | .tagName' \
+            | jq -r --argjson keep "$KEEP_RELEASES" \
+                '[.[] | select(.tagName | test("^r5-[0-9.]+-m[0-9a-f]{7}-n[0-9a-f]{7}-r[0-9a-f]{7}(-run[0-9]+)?$"))] | sort_by(.createdAt) | reverse | .[$keep:][] | .tagName' \
             | while read -r old; do echo "delete $old"; gh release delete "$old" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag; done
+
+      - name: Fail the run if an image is missing
+        if: needs.build.result != 'success'
+        run: |
+          echo "::error::at least one image failed to build and is not in $TAG"
+          exit 1
