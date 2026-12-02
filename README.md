@@ -25,9 +25,9 @@ Two bases x two roles, plus an NSS AP image with zapret and DNS over HTTPS:
 
 | Role | Network on first boot | Not included |
 |---|---|---|
-| **AP** (`*-ap-*`, tested) | both jacks bridged, address from your main router by DHCP (hostname `ArcherAirR5`), fallback `192.168.10.1/24` | firewall, DHCP/DNS server, odhcpd, PPP |
-| **Router** (`*-router-*`, **not tested on hardware**) | OpenWrt defaults: WAN jack = `wan` (DHCP; PPPoE available), LAN jack + Wi-Fi = `192.168.1.1` with DHCP server, firewall4; NSS: PPPoE offload | - |
-| **AP + zapret + DoH** (`nss-ap-zapret-*` / `nss-zapret-*`, NSS only, tested) | as the AP image, plus DPI bypass and DNS over HTTPS for every client, see [below](#ap--zapret--doh) | firewall, DHCP/DNS server, odhcpd, PPP |
+| **AP** (`nss-ap`, `main-ap`; tested) | both jacks bridged, address from your main router by DHCP (hostname `ArcherAirR5`), fallback `192.168.10.1/24` | firewall, DHCP/DNS server, odhcpd, PPP |
+| **Router** (`nss-router`, `main-router`; **not tested on hardware**) | OpenWrt defaults: WAN jack = `wan` (DHCP; PPPoE available), LAN jack + Wi-Fi = `192.168.1.1` with DHCP server, firewall4; NSS: PPPoE offload | - |
+| **AP + zapret + DoH** (`nss-zapret`, NSS only, tested) | as the AP image, plus zapret (DPI bypass) and DNS over HTTPS for every client, **installed but off** until you set them up, see [below](#ap--zapret--doh) | firewall, DHCP/DNS server, odhcpd, PPP |
 
 Wi-Fi is **off** on first boot in all images, as on every OpenWrt image.
 Included everywhere: LuCI (also https), zram-swap, usteer, WireGuard (kmod,
@@ -53,8 +53,13 @@ the kernel is a custom build. Userspace packages are fine.
 ## AP + zapret + DoH
 
 An AP image for networks where the ISP blocks sites by DNS and by DPI (TLS SNI).
-It works for every client of the access point, Wi-Fi and wired, without
-anything installed on the clients.
+Once set up, it works for every client of the access point, Wi-Fi and wired,
+without anything installed on the clients.
+
+**Both parts are installed but off, with nothing preset:** the zapret strategy
+depends on your ISP, and the DoH provider is your choice. Until you turn them
+on, the image behaves like the plain AP image. Setup steps:
+[GUIDE.md](GUIDE.md#turn-on-zapret).
 
 - **zapret** ([bol-van/zapret](https://github.com/bol-van/zapret), `nfqws`): the
   first packets of each connection to ports 80/443 (TCP) and 443 (UDP) go
@@ -62,38 +67,41 @@ anything installed on the clients.
   ECM waits 12 packets before it offloads a flow, so `nfqws` sees the TLS
   ClientHello; after that the flow is accelerated as usual (~930 Mbit/s on
   Wi-Fi measured with zapret running).
-  - Default strategy: `--dpi-desync=multisplit --dpi-desync-split-pos=2`,
-    found on a Turkish ISP. Find yours on the R5:
-    `cd /opt/zapret && FWTYPE=nftables ./blockcheck.sh`, then edit
-    `/etc/config/zapret-ap` (`list opt`) and `/etc/init.d/zapret-ap restart`.
+  - Strategy: `cd /opt/zapret && FWTYPE=nftables ./blockcheck.sh` finds one
+    for your ISP; it goes into `/etc/config/zapret-ap` (`list opt`, examples
+    in the file). On the author's Turkish ISP,
+    `--dpi-desync=multisplit --dpi-desync-split-pos=2` works.
   - `hostlist_mode all` (default): applied to every connection, so a blocked
-    site opens on the first try (`multisplit` does not disturb other sites;
-    exceptions go to `/etc/zapret-ap/hosts-exclude.txt`). With a strategy that
-    sends fake packets, use `auto`: only `hosts-user.txt` (Discord preset) and
-    domains `nfqws` finds blocked by itself; the first visit of a new blocked
-    site then fails and a reload works.
-  - `wired 1` (default): the switch stops bridging the two jacks by itself, so
-    wired clients pass the CPU too (kernel patch
+    site opens on the first try (exceptions go to
+    `/etc/zapret-ap/hosts-exclude.txt`). With a strategy that sends fake
+    packets, use `auto`: only `hosts-user.txt` and domains `nfqws` finds
+    blocked by itself; the first visit of a new blocked site then fails and a
+    reload works.
+  - `wired 1` (default, used once zapret is on): the switch stops bridging the
+    two jacks by itself, so wired clients pass the CPU too (kernel patch
     `port/zapret/kernel/`, `rtl8365mb bridge_offload=0`). `0`: Wi-Fi only.
     Changing it needs a reboot.
-- **DoH**: `https-dns-proxy` (Cloudflare by default; LuCI: *Services -> HTTPS
-  DNS Proxy*; which provider is fastest depends on the ISP, see
-  [GUIDE.md](GUIDE.md#change-the-doh-provider)). Plain DNS (port 53) from the
-  clients is answered by it, whatever server they ask. Clients with their own encrypted DNS (Android Private DNS,
-  browser DoH) keep using it. If the proxy is not running, DNS goes to the
-  main router as before.
+- **DoH**: `https-dns-proxy` (LuCI: *Services -> HTTPS DNS Proxy*) plus
+  `ap-doh`, which hands plain DNS (port 53) from the clients to it, whatever
+  server they ask. No resolver is preset; which one is fastest depends on the
+  ISP ([GUIDE.md](GUIDE.md#turn-on-doh)). Clients with their own encrypted DNS
+  (Android Private DNS, browser DoH) keep using it. If the proxy is not
+  running, DNS goes to the main router as before.
 
-Memory: ~28-38 MB available, also during speed tests (all AP images carry
-`/etc/sysctl.d/95-r5-lowmem.conf`, see *Known issues*).
+Memory: ~28-38 MB available with both running, also during speed tests (all
+AP images carry `/etc/sysctl.d/95-r5-lowmem.conf`, see *Known issues*).
 
 ## Automatic builds
 
 `.github/workflows/build.yml` builds all five images every Monday (and on demand: *Actions ->
 Build Archer Air R5 images -> Run workflow*) from the current OpenWrt main and the current
 kuncy7/openwrt-nss-edma branch, with `patches/` and `configs/` from this repository, and
-publishes them as pre-releases tagged `<main|nss>-<ap|router|zapret>-<date>-<upstream>-<repo>`. A run
-is skipped when nothing changed; the newest 4 automatic releases per image are kept. These
-builds are not tested on hardware before they are published.
+publishes them together as **one** pre-release, tagged `r5-<date>-m<main>-n<nss>-r<repo>`. Each
+image is a pair of assets: `openwrt-r5-<image>-factory.bin` (first install from the stock web
+UI) and `openwrt-r5-<image>-sysupgrade.bin` (updates), with `<image>` one of `nss-ap`,
+`nss-zapret`, `nss-router`, `main-ap`, `main-router`. A run is skipped when nothing changed; the
+newest 4 automatic releases are kept. These builds are not tested on hardware before they are
+published.
 
 ## Hardware
 
@@ -111,7 +119,8 @@ It is the Archer AX55 v1 / AX5x-256M design with two jacks.
 ## Install
 
 1. Stock firmware (tested on 1.2.2): *Advanced -> System -> Firmware Update*,
-   upload `openwrt-qualcommax-ipq50xx-tplink_archer-air-r5-v1-squashfs-factory.bin`.
+   upload `openwrt-r5-<image>-factory.bin` (e.g. `openwrt-r5-nss-ap-factory.bin`; a local
+   build names it `openwrt-qualcommax-ipq50xx-tplink_archer-air-r5-v1-squashfs-factory.bin`).
    The stock updater checks RSA only for its own "Cloud" images; this file
    uses the other, MD5-checked path (see `r5-analysis.md` §6).
 2. Wait ~3 minutes.
