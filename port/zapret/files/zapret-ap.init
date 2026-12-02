@@ -1,0 +1,131 @@
+#!/bin/sh /etc/rc.common
+# zapret (nfqws) on a bridged access point.
+#
+# Bridged traffic never reaches the inet hooks, so the queue rules live in a
+# "bridge" table; nf_conntrack_bridge supplies the conntrack packet counters
+# that limit queueing to the first packets of a connection. With NSS, ECM
+# would offload a flow before those packets reach Linux, so the ECM
+# acceleration delay is raised while the service runs.
+
+START=95
+STOP=10
+USE_PROCD=1
+
+NFQWS=/opt/zapret/nfq/nfqws
+DIR=/etc/zapret-ap
+TABLE=zapret_ap
+MARK=0x40000000
+ECM_DELAY=/proc/sys/net/ecm/ecm_classifier_default/accel_delay_pkts
+
+# "80 443" / "80,443" -> "80, 443"
+port_set() {
+	local IFS=' ,'
+	set -- $1
+	IFS=','
+	echo "$*" | sed 's/,/, /g'
+}
+
+rules_del() {
+	nft delete table bridge $TABLE 2>/dev/null
+}
+
+rules_add() {
+	local q="$1" tcp="$2" udp="$3" out="$4" in="$5"
+	{
+		echo "table bridge $TABLE"
+		echo "delete table bridge $TABLE"
+		echo "table bridge $TABLE {"
+		echo "  chain zq_forward {"
+		echo "    type filter hook forward priority filter; policy accept;"
+		echo "    meta mark & $MARK == $MARK return"
+		[ -n "$tcp" ] && echo "    tcp dport { $tcp } ct original packets 1-$out queue num $q bypass"
+		[ -n "$udp" ] && echo "    udp dport { $udp } ct original packets 1-$out queue num $q bypass"
+		[ -n "$tcp" ] && [ "$in" -gt 0 ] && echo "    tcp sport { $tcp } ct reply packets 1-$in queue num $q bypass"
+		echo "  }"
+		echo "}"
+	} | nft -f -
+}
+
+OPTS=""
+add_opt() {
+	OPTS="$OPTS $1"
+}
+
+start_service() {
+	local enabled qnum tcp udp out in ecm mode debug
+	local hl hl_noauto
+
+	config_load zapret-ap
+	config_get_bool enabled main enabled 0
+	if [ "$enabled" != 1 ]; then
+		rules_del
+		return 0
+	fi
+	config_get qnum main qnum 200
+	config_get tcp main tcp_ports "80 443"
+	config_get udp main udp_ports "443"
+	config_get out main pkts_out 6
+	config_get in main pkts_in 3
+	config_get ecm main ecm_delay 12
+	config_get mode main hostlist_mode auto
+	config_get_bool debug main debug 0
+	OPTS=""
+	config_list_foreach main opt add_opt
+
+	touch $DIR/hosts-user.txt $DIR/hosts-exclude.txt $DIR/hosts-auto.txt
+	chmod 644 $DIR/hosts-user.txt $DIR/hosts-exclude.txt
+	chmod 666 $DIR/hosts-auto.txt
+
+	case "$mode" in
+	all)
+		hl="--hostlist-exclude=$DIR/hosts-exclude.txt"
+		hl_noauto="$hl"
+		;;
+	list)
+		hl="--hostlist=$DIR/hosts-user.txt --hostlist-exclude=$DIR/hosts-exclude.txt"
+		hl_noauto="$hl"
+		;;
+	*)
+		hl="--hostlist=$DIR/hosts-user.txt --hostlist-exclude=$DIR/hosts-exclude.txt --hostlist-auto=$DIR/hosts-auto.txt"
+		hl_noauto="--hostlist=$DIR/hosts-user.txt --hostlist=$DIR/hosts-auto.txt --hostlist-exclude=$DIR/hosts-exclude.txt"
+		;;
+	esac
+	OPTS=$(echo "$OPTS" | sed -e "s#<HOSTLIST_NOAUTO>#$hl_noauto#g" -e "s#<HOSTLIST>#$hl#g")
+
+	modprobe nf_conntrack_bridge 2>/dev/null
+	modprobe nft_queue 2>/dev/null
+	sysctl -qw net.netfilter.nf_conntrack_acct=1
+	[ -w "$ECM_DELAY" ] && echo "$ecm" > "$ECM_DELAY"
+
+	rules_add "$qnum" "$(port_set "$tcp")" "$(port_set "$udp")" "$out" "$in" || {
+		logger -t zapret-ap "nft rules failed"
+		return 1
+	}
+
+	procd_open_instance
+	if [ "$debug" = 1 ]; then
+		procd_set_param command $NFQWS --debug=syslog --qnum=$qnum --user=nobody --dpi-desync-fwmark=$MARK $OPTS
+	else
+		procd_set_param command $NFQWS --qnum=$qnum --user=nobody --dpi-desync-fwmark=$MARK $OPTS
+	fi
+	procd_set_param respawn 3600 5 0
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_close_instance
+
+	# ECM loads late in the boot (once the NSS data plane is up) and sets the
+	# delay to 1 when it loads; keep it at our value while the service runs
+	procd_open_instance ecm-delay
+	procd_set_param command /bin/sh -c "while :; do [ -w $ECM_DELAY ] && [ \"\$(cat $ECM_DELAY)\" != $ecm ] && echo $ecm > $ECM_DELAY && logger -t zapret-ap \"ECM acceleration delay set to $ecm\"; sleep 5; done"
+	procd_set_param respawn 3600 5 0
+	procd_close_instance
+}
+
+stop_service() {
+	rules_del
+	[ -w "$ECM_DELAY" ] && echo 1 > "$ECM_DELAY"	# ECM default: wait for both directions
+}
+
+service_triggers() {
+	procd_add_reload_trigger zapret-ap
+}

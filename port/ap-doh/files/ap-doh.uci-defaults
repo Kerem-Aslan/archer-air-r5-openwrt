@@ -1,0 +1,25 @@
+#!/bin/sh
+# One-time setup of https-dns-proxy for the AP: no dnsmasq, no firewall,
+# a single Cloudflare instance listening on all addresses (port 5053).
+[ "$(uci -q get https-dns-proxy.config.ap_doh)" = 1 ] && exit 0
+cat > /etc/config/https-dns-proxy <<'CFG'
+config main 'config'
+	option ap_doh '1'
+	option canary_domains_icloud '0'
+	option canary_domains_mozilla '0'
+	option dnsmasq_config_update '-'
+	option force_dns '0'
+	option notrack_dns '0'
+	option procd_trigger_wan6 '0'
+	option heartbeat_domain '-'
+	option user 'nobody'
+	option group 'nogroup'
+	option listen_addr '::'
+	option force_ip_family 'auto'
+
+config https-dns-proxy
+	option bootstrap_dns '1.1.1.1,1.0.0.1,2606:4700:4700::1111,2606:4700:4700::1001'
+	option resolver_url 'https://cloudflare-dns.com/dns-query'
+	option listen_port '5053'
+CFG
+exit 0

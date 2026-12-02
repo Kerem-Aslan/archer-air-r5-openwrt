@@ -1,0 +1,40 @@
+From: Kerem Aslan <65618569+Kerem-Aslan@users.noreply.github.com>
+Subject: [PATCH] net: dsa: realtek: rtl8365mb: add a bridge_offload parameter
+
+With bridge_offload=0 a port joining a bridge is not offloaded: DSA falls
+back to the software bridge and all traffic between bridged ports passes
+the CPU, where netfilter (bridge family) can see it. Used on an access point
+that applies nftables queue/redirect rules to its wired clients as well.
+
+Signed-off-by: Kerem Aslan <65618569+Kerem-Aslan@users.noreply.github.com>
+---
+--- a/drivers/net/dsa/realtek/rtl8365mb_main.c	2026-12-02 14:12:44.025292721 +0300
++++ b/drivers/net/dsa/realtek/rtl8365mb_main.c	2026-12-02 14:12:44.071754352 +0300
+@@ -4425,6 +4425,16 @@
+ 				    rtl8365mb_db_efid(ds->priv, db));
+ }
+ 
++/* Off: bridged ports are not offloaded, so all traffic between them goes
++ * through the CPU and the software bridge (netfilter on bridged traffic,
++ * e.g. an access point that filters its wired clients too). Read when a
++ * port joins a bridge.
++ */
++static bool bridge_offload = true;
++module_param(bridge_offload, bool, 0644);
++MODULE_PARM_DESC(bridge_offload,
++		 "Forward between bridged ports in the switch (default: on)");
++
+ static int rtl8365mb_port_bridge_join(struct dsa_switch *ds, int port,
+ 				      struct dsa_bridge bridge,
+ 				      bool *tx_fwd_offload,
+@@ -4432,6 +4442,10 @@
+ {
+ 	int ret;
+ 
++	/* DSA falls back to the software bridge */
++	if (!READ_ONCE(bridge_offload))
++		return -EOPNOTSUPP;
++
+ 	ret = rtl83xx_port_bridge_join(ds, port, bridge, tx_fwd_offload,
+ 				       extack);
+ 	if (ret)

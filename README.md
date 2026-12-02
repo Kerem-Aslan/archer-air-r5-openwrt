@@ -11,7 +11,7 @@ UI, without opening the case or UART**. Images for use as an **access point**
 
 ## Downloads (Releases)
 
-Two bases x two roles:
+Two bases x two roles, plus an NSS AP image with zapret and DNS over HTTPS:
 
 | Base | Wi-Fi 5 GHz through the AP* | CPU |
 |---|---|---|
@@ -24,6 +24,7 @@ Two bases x two roles:
 |---|---|---|
 | **AP** (`*-ap-*`, tested) | both jacks bridged, address from your main router by DHCP (hostname `ArcherAirR5`), fallback `192.168.10.1/24` | firewall, DHCP/DNS server, odhcpd, PPP |
 | **Router** (`*-router-*`, **not tested on hardware**) | OpenWrt defaults: WAN jack = `wan` (DHCP; PPPoE available), LAN jack + Wi-Fi = `192.168.1.1` with DHCP server, firewall4; NSS: PPPoE offload | - |
+| **AP + zapret + DoH** (`nss-ap-zapret-*` / `nss-zapret-*`, NSS only, tested) | as the AP image, plus DPI bypass and DNS over HTTPS for every client, see [below](#ap--zapret--doh) | firewall, DHCP/DNS server, odhcpd, PPP |
 
 Wi-Fi is **off** on first boot in all images, as on every OpenWrt image.
 Included everywhere: LuCI (also https), zram-swap, usteer, WireGuard (kmod,
@@ -41,12 +42,47 @@ but this is unmeasured.
 You can't install `kmod-*` packages from the OpenWrt feeds on these images:
 the kernel is a custom build. Userspace packages are fine.
 
+## AP + zapret + DoH
+
+An AP image for networks where the ISP blocks sites by DNS and by DPI (TLS SNI).
+It works for every client of the access point, Wi-Fi and wired, without
+anything installed on the clients.
+
+- **zapret** ([bol-van/zapret](https://github.com/bol-van/zapret), `nfqws`): the
+  first packets of each connection to ports 80/443 (TCP) and 443 (UDP) go
+  through `nfqws` (nftables `bridge` table + `nf_conntrack_bridge`). With NSS,
+  ECM waits 12 packets before it offloads a flow, so `nfqws` sees the TLS
+  ClientHello; after that the flow is accelerated as usual (~930 Mbit/s on
+  Wi-Fi measured with zapret running).
+  - Default strategy: `--dpi-desync=multisplit --dpi-desync-split-pos=2`,
+    found on a Turkish ISP. Find yours on the R5:
+    `cd /opt/zapret && FWTYPE=nftables ./blockcheck.sh`, then edit
+    `/etc/config/zapret-ap` (`list opt`) and `/etc/init.d/zapret-ap restart`.
+  - `hostlist_mode all` (default): applied to every connection, so a blocked
+    site opens on the first try (`multisplit` does not disturb other sites;
+    exceptions go to `/etc/zapret-ap/hosts-exclude.txt`). With a strategy that
+    sends fake packets, use `auto`: only `hosts-user.txt` (Discord preset) and
+    domains `nfqws` finds blocked by itself; the first visit of a new blocked
+    site then fails and a reload works.
+  - `wired 1` (default): the switch stops bridging the two jacks by itself, so
+    wired clients pass the CPU too (kernel patch
+    `port/zapret/kernel/`, `rtl8365mb bridge_offload=0`). `0`: Wi-Fi only.
+    Changing it needs a reboot.
+- **DoH**: `https-dns-proxy` (Cloudflare; LuCI: *Services -> HTTPS DNS
+  Proxy*). Plain DNS (port 53) from the clients is answered by it, whatever
+  server they ask. Clients with their own encrypted DNS (Android Private DNS,
+  browser DoH) keep using it. If the proxy is not running, DNS goes to the
+  main router as before.
+
+Memory: ~28-38 MB available, also during speed tests (all AP images carry
+`/etc/sysctl.d/95-r5-lowmem.conf`, see *Known issues*).
+
 ## Automatic builds
 
-`.github/workflows/build.yml` builds all four images every Monday (and on demand: *Actions ->
+`.github/workflows/build.yml` builds all five images every Monday (and on demand: *Actions ->
 Build Archer Air R5 images -> Run workflow*) from the current OpenWrt main and the current
 kuncy7/openwrt-nss-edma branch, with `patches/` and `configs/` from this repository, and
-publishes them as pre-releases tagged `<main|nss>-<ap|router>-<date>-<upstream>-<repo>`. A run
+publishes them as pre-releases tagged `<main|nss>-<ap|router|zapret>-<date>-<upstream>-<repo>`. A run
 is skipped when nothing changed; the newest 4 automatic releases per image are kept. These
 builds are not tested on hardware before they are published.
 
@@ -104,6 +140,15 @@ It is the Archer AX55 v1 / AX5x-256M design with two jacks.
 - `ath11k frame_mode=2` (Ethernet mode) hung the main image on boot.
 - 256 MiB is tight: ~39 MB free idle with NSS, ~26 MB after load. ath11k's
   default DP rings alone would take ~77 MB (main image carries smaller rings).
+- Speed tests could exhaust RAM with kernel network buffers; the OOM killer
+  then took `hostapd` and `netifd` (Wi-Fi drops, network restart). zram does
+  not help (it only compresses user memory). The images set
+  `vm.watermark_boost_factor=0` and, on AP images, `pfifo_fast` instead of
+  `fq_codel` and a 2048-packet backlog (`/etc/sysctl.d/95-r5-lowmem.conf`).
+- Leave bridge STP off on the AP: with STP every Wi-Fi restart blocks that
+  port for 16 s.
+- 5 GHz at 160 MHz on channel 36 covers DFS channels 52-64: after every boot
+  5 GHz waits 60 s (radar check). 80 MHz on 36-48 avoids it.
 
 ## Repository
 
@@ -111,8 +156,9 @@ It is the Archer AX55 v1 / AX5x-256M design with two jacks.
 |---|---|
 | `patches/openwrt-main/` | 5 commits for OpenWrt main (base commit in `BASE`) |
 | `patches/openwrt-nss-edma/` | 2 commits for kuncy7/openwrt-nss-edma, also sent as [PR #99](https://github.com/kuncy7/openwrt-nss-edma/pull/99) |
-| `port/clean/`, `port/nss/` | DTS, boot guard, AP first-boot defaults (`90-r5-ap-mode`), optional personal Wi-Fi defaults |
-| `configs/` | package selection (`common-ap.config`, `nss.config`), used by CI |
+| `port/clean/`, `port/nss/` | DTS, boot guard, AP first-boot defaults (`90-r5-ap-mode`), low-memory sysctls, optional personal Wi-Fi defaults |
+| `port/zapret/`, `port/ap-doh/` | OpenWrt packages `zapret-ap` and `ap-doh`, and the rtl8365mb `bridge_offload` kernel patch |
+| `configs/` | package selection per image (`common-ap`, `common-router`, `nss`, `nss-router`, `zapret`), used by CI |
 | `port/ipq-wifi/` | board-2.bin files from the EU stock firmware |
 | `r5-analysis.md` | stock firmware analysis: container, flash layout, DTS, update path, U-Boot, results |
 | `notes/` | update-path and similar-device findings |
@@ -133,7 +179,11 @@ git checkout $(cat ../patches/openwrt-nss-edma/BASE) && git am ../patches/openwr
 ./scripts/feeds update -a && ./scripts/feeds install -a
 mkdir -p files/etc/uci-defaults && cp ../port/clean/90-r5-ap-mode files/etc/uci-defaults/
 cat ../configs/common-ap.config > .config            # NSS: also ../configs/nss.config
-# router instead: configs/common-router.config (NSS: + nss.config + nss-router.config), no files/ overlay
+mkdir -p files/etc/sysctl.d && cp ../port/clean/95-r5-lowmem.conf files/etc/sysctl.d/
+# router instead: configs/common-router.config (NSS: + nss.config + nss-router.config), no 90-r5-ap-mode,
+#   95-r5-lowmem-router.conf as files/etc/sysctl.d/95-r5-lowmem.conf
+# AP + zapret + DoH (NSS): also configs/zapret.config, port/zapret -> package/zapret-ap (Makefile, files),
+#   port/ap-doh -> package/ap-doh, port/zapret/kernel/*.patch -> target/linux/qualcommax/patches-6.18/
 make defconfig && make -j$(nproc)
 ```
 

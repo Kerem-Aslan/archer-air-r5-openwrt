@@ -1,0 +1,86 @@
+#!/bin/sh /etc/rc.common
+# Hand plain DNS from bridged clients to the local DoH proxy.
+#
+# bridge prerouting: DNS frames get the bridge's own MAC and pkttype host, so
+# they go up to the R5's IP stack instead of being forwarded to the router;
+# inet nat prerouting then sends them to the proxy port. Replies leave with
+# the original server address (conntrack NAT).
+
+START=99
+STOP=05
+TABLE=ap_doh
+
+# 192.168.1.250/24 -> 192.168.1.0/24
+subnet4() {
+	local ip=${1%/*} len=${1#*/} a b c d n m
+	IFS=. read a b c d <<-EOT
+	$ip
+	EOT
+	n=$(( (a << 24) | (b << 16) | (c << 8) | d ))
+	m=$(( len ? (0xffffffff << (32 - len)) & 0xffffffff : 0 ))
+	n=$(( n & m ))
+	echo "$(( (n >> 24) & 255 )).$(( (n >> 16) & 255 )).$(( (n >> 8) & 255 )).$(( n & 255 ))/$len"
+}
+
+listening() {
+	netstat -lnu 2>/dev/null | grep -q "[:.]$1 "
+}
+
+do_start() {
+	local enabled br port mac i=0
+	config_load ap-doh
+	config_get_bool enabled main enabled 0
+	[ "$enabled" = 1 ] || { stop; return 0; }
+	config_get br main bridge br-lan
+	config_get port main port 5053
+
+	while ! listening "$port"; do
+		i=$((i + 1))
+		[ $i -gt 30 ] && { logger -t ap-doh "DoH proxy not listening on $port, DNS not redirected"; stop; return 1; }
+		sleep 1
+	done
+	mac=$(cat /sys/class/net/$br/address) || return 1
+	sysctl -qw net.ipv4.conf.$br.route_localnet=0
+
+	# The proxy answers from the address routing picks for the client, i.e.
+	# the bridge's own address in the client's subnet. DNAT to exactly that
+	# address, or conntrack cannot map the reply back ("redirect" would take
+	# the bridge's first address, e.g. the 192.168.10.1 fallback).
+	local nat4="" a
+	for a in $(ip -4 -o addr show dev "$br" scope global | awk '{print $4}'); do
+		nat4="$nat4
+		iifname \"$br\" ip saddr $(subnet4 "$a") meta l4proto { udp, tcp } th dport 53 dnat ip to ${a%/*}:$port"
+	done
+
+	nft -f - <<NFT || { logger -t ap-doh "nft rules failed"; return 1; }
+table bridge $TABLE
+delete table bridge $TABLE
+table bridge $TABLE {
+	chain pre {
+		type filter hook prerouting priority -300; policy accept;
+		meta l4proto { udp, tcp } th dport 53 ether daddr set $mac meta pkttype set host
+	}
+}
+table inet $TABLE
+delete table inet $TABLE
+table inet $TABLE {
+	chain pre {
+		type nat hook prerouting priority dstnat; policy accept;
+$nat4
+		iifname "$br" meta nfproto ipv6 meta l4proto { udp, tcp } th dport 53 redirect to :$port
+	}
+}
+NFT
+	logger -t ap-doh "DNS from $br redirected to DoH proxy :$port"
+}
+
+# the proxy may still be starting: wait for it in the background, not in the boot sequence
+start() {
+	( do_start ) </dev/null >/dev/null 2>&1 &
+}
+
+stop() {
+	nft delete table bridge $TABLE 2>/dev/null
+	nft delete table inet $TABLE 2>/dev/null
+	return 0
+}

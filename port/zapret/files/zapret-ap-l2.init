@@ -1,0 +1,21 @@
+#!/bin/sh /etc/rc.common
+# Before the network comes up: with zapret-ap enabled and "wired" on, the
+# switch does not forward between the bridged jacks by itself, so traffic of
+# wired clients also passes the CPU (and the zapret/DoH bridge rules).
+# Takes effect when the bridge is built: after a reboot or a network restart.
+
+START=19
+P=/sys/module/rtl8365mb/parameters/bridge_offload
+
+start() {
+	local enabled wired
+	[ -w $P ] || return 0
+	config_load zapret-ap
+	config_get_bool enabled main enabled 0
+	config_get_bool wired main wired 1
+	if [ "$enabled" = 1 ] && [ "$wired" = 1 ]; then
+		echo N > $P
+	else
+		echo Y > $P
+	fi
+}

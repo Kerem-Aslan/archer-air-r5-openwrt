@@ -1,0 +1,5 @@
+#!/bin/sh
+# The bridge's addresses are part of the DNAT rules: rebuild them when they change.
+[ "$ACTION" = ifup ] || [ "$ACTION" = ifupdate ] || exit 0
+/etc/init.d/ap-doh enabled || exit 0
+/etc/init.d/ap-doh restart

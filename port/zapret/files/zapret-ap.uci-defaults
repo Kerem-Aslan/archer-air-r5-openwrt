@@ -1,0 +1,8 @@
+#!/bin/sh
+# nfqws sends its packets from the R5 with the client's source address; an
+# IPv6 default route restricted to the R5's own prefix would not carry them.
+[ "$(uci -q get network.lan6.proto)" = dhcpv6 ] || exit 0
+[ "$(uci -q get network.lan6.sourcefilter)" = 0 ] && exit 0
+uci set network.lan6.sourcefilter='0'
+uci commit network
+exit 0

@@ -6,6 +6,9 @@ name: Build Archer Air R5 images
 #   flavour nss:  kuncy7/openwrt-nss-edma c3po-tag-8021q + patches/openwrt-nss-edma/ (+ configs/nss.config)
 #   role ap:      configs/common-ap.config + port/clean/90-r5-ap-mode (no firewall / DHCP server)
 #   role router:  configs/common-router.config (+ configs/nss-router.config on nss), OpenWrt defaults
+#   role zapret:  nss only - AP + configs/zapret.config: port/zapret (nfqws on the bridge, with the
+#                 rtl8365mb bridge_offload kernel patch) and port/ap-doh (DNS over HTTPS)
+# All AP images get port/clean/95-r5-lowmem.conf, router images port/clean/95-r5-lowmem-router.conf.
 # A run is skipped when neither the upstream commit nor this repository changed since the last
 # release of that image (tag <flavour>-<role>-<date>-<upstream7>-<repo7>). A failed build (for
 # example a patch that no longer applies) fails the job, and GitHub mails the repository owner.
@@ -25,7 +28,7 @@ on:
       role:
         description: "Image type"
         type: choice
-        options: [both, ap, router]
+        options: [both, ap, router, zapret]
         default: both
       force:
         description: "Build even if nothing changed"
@@ -56,6 +59,9 @@ jobs:
       matrix:
         flavour: [main, nss]
         role: [ap, router]
+        include:
+          - flavour: nss
+            role: zapret
     env:
       GH_TOKEN: ${{ github.token }}
       FLAVOUR: ${{ matrix.flavour }}
@@ -123,6 +129,13 @@ jobs:
             fi
             git am -3 "$p" || { echo "::error::$(basename "$p") no longer applies to ${{ steps.src.outputs.upstream }}"; git am --show-current-patch=diff | head -50; exit 1; }
           done
+          if [[ "$ROLE" == zapret ]]; then
+            kv=$(sed -n 's/^KERNEL_PATCHVER:=//p' target/linux/qualcommax/Makefile)
+            cp ../r5/port/zapret/kernel/*.patch "target/linux/qualcommax/patches-${kv}/"
+            mkdir -p package/zapret-ap package/ap-doh
+            cp -r ../r5/port/zapret/Makefile ../r5/port/zapret/files package/zapret-ap/
+            cp -r ../r5/port/ap-doh/. package/ap-doh/
+          fi
           git log --oneline -8
 
       - name: Feeds
@@ -137,9 +150,10 @@ jobs:
         working-directory: src
         run: |
           set -euo pipefail
-          if [[ "$ROLE" == ap ]]; then
+          if [[ "$ROLE" == ap || "$ROLE" == zapret ]]; then
             frags=(../r5/configs/common-ap.config)
             [[ "$FLAVOUR" == nss ]] && frags+=(../r5/configs/nss.config)
+            [[ "$ROLE" == zapret ]] && frags+=(../r5/configs/zapret.config)
           else
             frags=(../r5/configs/common-router.config)
             [[ "$FLAVOUR" == nss ]] && frags+=(../r5/configs/nss.config ../r5/configs/nss-router.config)
@@ -150,13 +164,16 @@ jobs:
           while IFS= read -r req; do grep -qxF "$req" .config || dropped+=("$req"); done \
             < <(cat "${frags[@]}" | grep -E '^CONFIG_[A-Za-z0-9_-]+=' | sort -u)
           if [[ ${#dropped[@]} -gt 0 ]]; then printf '::error::defconfig dropped %s\n' "${dropped[@]}"; exit 1; fi
-          if [[ "$ROLE" == ap ]]; then
+          mkdir -p files/etc/sysctl.d
+          if [[ "$ROLE" == ap || "$ROLE" == zapret ]]; then
             if grep -E '^CONFIG_PACKAGE_(firewall|firewall4|dnsmasq|dnsmasq-full|odhcpd-ipv6only|ppp)=y' .config; then
               echo "::error::a package the AP image must not carry is selected"; exit 1
             fi
             mkdir -p files/etc/uci-defaults
             install -m 0755 ../r5/port/clean/90-r5-ap-mode files/etc/uci-defaults/90-r5-ap-mode
+            install -m 0644 ../r5/port/clean/95-r5-lowmem.conf files/etc/sysctl.d/95-r5-lowmem.conf
           else
+            install -m 0644 ../r5/port/clean/95-r5-lowmem-router.conf files/etc/sysctl.d/95-r5-lowmem.conf
             for pkg in firewall4 dnsmasq odhcpd-ipv6only ppp-mod-pppoe; do
               grep -q "^CONFIG_PACKAGE_${pkg}=y" .config || { echo "::error::router image without $pkg"; exit 1; }
             done
@@ -240,7 +257,7 @@ jobs:
           (cd "$out" && sha256sum "$(basename "$fac")" "$(basename "$sys")") >sha256.txt
           up=${{ steps.src.outputs.upstream }}; me=${{ steps.src.outputs.repo }}
           tag="${FLAVOUR}-${ROLE}-$(date -u +%Y.%m.%d)-${up}-${me}"
-          what=$([[ "$ROLE" == ap ]] && echo AP || echo router)
+          case "$ROLE" in ap) what=AP ;; zapret) what="AP + zapret + DoH" ;; *) what=router ;; esac
           if [[ "$FLAVOUR" == nss ]]; then title="NSS ${what} image $(date -u +%Y.%m.%d)"; else title="Main ${what} image $(date -u +%Y.%m.%d) (no NSS)"; fi
           {
             echo "Automatic build of the **${FLAVOUR} ${what}** image for the TP-Link Archer Air R5 v1."
@@ -249,6 +266,9 @@ jobs:
             echo "- this repository @ \`${me}\` (patches, \`configs/\`)"
             if [[ "$ROLE" == ap ]]; then
               echo "- AP defaults: both jacks bridged, DHCP client, no firewall / DHCP server. Wi-Fi off on first boot."
+            elif [[ "$ROLE" == zapret ]]; then
+              echo "- AP defaults as the AP image, plus zapret (nfqws) on the bridge and DNS over HTTPS for the clients. The default zapret strategy was found on a Turkish ISP: run blockcheck for yours (README, *AP + zapret + DoH*)."
+              echo "- Wi-Fi off on first boot."
             else
               echo "- Router defaults: WAN jack = wan (DHCP, PPPoE available), LAN jack + Wi-Fi = 192.168.1.1, firewall, DHCP server. Wi-Fi off on first boot."
             fi
