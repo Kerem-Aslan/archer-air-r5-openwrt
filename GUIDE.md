@@ -53,9 +53,6 @@ Example: for the AP image, `openwrt-r5-nss-ap-factory.bin` first, later
   recovery page (U-Boot) accepts only official TP-Link files.
 - **Switching between AP and router images: don't keep settings**
   (`sysupgrade -n`). The two configurations don't mix.
-- **5 GHz at 160 MHz on channel 36** overlaps radar (DFS) channels. After every
-  boot or Wi-Fi restart, 5 GHz waits 60 s. If radar is detected, it moves to
-  another channel. 80 MHz avoids this.
 
 ### AP images
 
@@ -227,7 +224,6 @@ You have three options. The first is the easiest:
 |---|---|---|
 | Band steering (move clients from 2.4 to 5 GHz without dropping them) | On each `wifi-iface` in `/etc/config/wireless`: `option ieee80211k '1'` and `option bss_transition '1'`, then `wifi reload`. usteer is preinstalled. | None. Needs the full hostapd (`wpad-mbedtls`), which every image ships. With `wpad-basic` the interface would not come up. |
 | Quieter log | `uci set usteer.@usteer[0].debug_level=1; uci commit usteer; /etc/init.d/usteer restart` | None. The log (128 KB) otherwise fills with connect/disconnect lines. |
-| No 60 s 5 GHz delay after boot | *Network -> Wireless -> radio1*: width 80 MHz (channels 36-48) | Lower top speed for close-range clients. |
 | Bridge STP | Leave it off on the AP (*Network -> Interfaces -> Devices -> br-lan*) | With STP on, every Wi-Fi restart blocks the port for 16 s. |
 | Status LED off at night | See below | None |
 

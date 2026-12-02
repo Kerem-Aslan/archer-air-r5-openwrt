@@ -188,8 +188,6 @@ It is the Archer AX55 v1 / AX5x-256M design with two jacks.
   `fq_codel` and a 2048-packet backlog (`/etc/sysctl.d/95-r5-lowmem.conf`).
 - Leave bridge STP off on the AP: with STP every Wi-Fi restart blocks that
   port for 16 s.
-- 5 GHz at 160 MHz on channel 36 covers DFS channels 52-64: after every boot
-  5 GHz waits 60 s (radar check). 80 MHz on 36-48 avoids it.
 
 ## Repository
 
