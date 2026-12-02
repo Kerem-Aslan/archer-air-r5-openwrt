@@ -1,0 +1,29 @@
+# TP-Link firmware (copyrighted) and everything extracted from it
+/encrypted/
+/decrypted/
+/extracted/
+/firmware/
+/tools/
+
+# built images are published as GitHub Releases, not committed
+/images/
+
+# local/system noise
+/notes/extract_keys.log
+/notes/wsl-registry-backup.txt
+*.orig
+*.rej
+
+# stray file from 'UserKnownHostsFile=NUL' under Git Bash
+NUL
+
+# kept local only: logs with home-network data, raw dumps, vendor security notes
+/notes/*.log
+/notes/A-work/
+/notes/build3-wifi-psk.txt
+/notes/debug-access-findings.md
+/scripts/B-*
+# superseded drafts (current files: patches/, port/clean/, port/nss/)
+/port/*.patch
+/port/ipq5018-archer-air-r5-v1.dts
+/scripts/decrypt_tpcfg.py

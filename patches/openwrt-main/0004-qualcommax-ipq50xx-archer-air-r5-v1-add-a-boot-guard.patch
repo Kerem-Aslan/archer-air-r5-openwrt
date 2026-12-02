@@ -1,0 +1,126 @@
+From 7fde8262479b4ef5762673d01979047b6c4504b8 Mon Sep 17 00:00:00 2001
+From: Kerem Aslan <65618569+Kerem-Aslan@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 12:15:19 +0300
+Subject: [PATCH 4/5] qualcommax: ipq50xx: archer-air-r5-v1: add a boot guard
+
+TP-Link's U-Boot falls back to the other slot only when an image fails
+to load. Count unfinished boots in the U-Boot env from preinit; a boot is
+marked good once there is a default route. After three unfinished boots
+the next one switches tp_boot_idx, so four power cycles bring back the
+previous firmware.
+
+Signed-off-by: Kerem Aslan <65618569+Kerem-Aslan@users.noreply.github.com>
+---
+ .../ipq50xx/base-files/etc/init.d/r5-bootok   | 30 +++++++++
+ .../lib/preinit/05_tplink_r5_boot_guard       | 62 +++++++++++++++++++
+ 2 files changed, 92 insertions(+)
+ create mode 100755 target/linux/qualcommax/ipq50xx/base-files/etc/init.d/r5-bootok
+ create mode 100644 target/linux/qualcommax/ipq50xx/base-files/lib/preinit/05_tplink_r5_boot_guard
+
+diff --git a/target/linux/qualcommax/ipq50xx/base-files/etc/init.d/r5-bootok b/target/linux/qualcommax/ipq50xx/base-files/etc/init.d/r5-bootok
+new file mode 100755
+index 0000000000..f62f1ff07f
+--- /dev/null
++++ b/target/linux/qualcommax/ipq50xx/base-files/etc/init.d/r5-bootok
+@@ -0,0 +1,30 @@
++#!/bin/sh /etc/rc.common
++# TP-Link Archer Air R5 v1: mark this boot as good (see
++# /lib/preinit/05_tplink_r5_boot_guard) - but only once the box is really
++# reachable: it must have a default route, i.e. a DHCP lease from the main
++# router (AP) or the WAN. A firmware that boots but loses its network keeps
++# the counter, so 4 power cycles bring back the other slot.
++
++START=99
++
++boot() {
++	case "$(board_name)" in
++	tplink,archer-air-r5-v1) ;;
++	*) return 0 ;;
++	esac
++
++	(
++		i=0
++		while [ $i -lt 60 ]; do
++			sleep 10
++			i=$((i + 1))
++			[ $i -ge 6 ] || continue
++			ip -4 route 2>/dev/null | grep -q '^default' || continue
++			[ "$(fw_printenv -n r5_bootcount 2>/dev/null)" = "0" ] || \
++				fw_setenv r5_bootcount 0
++			logger -t r5-bootok "boot marked good after $((i * 10)) s"
++			exit 0
++		done
++		logger -t r5-bootok "no default route after 600 s, boot NOT marked good"
++	) >/dev/null 2>&1 &
++}
+diff --git a/target/linux/qualcommax/ipq50xx/base-files/lib/preinit/05_tplink_r5_boot_guard b/target/linux/qualcommax/ipq50xx/base-files/lib/preinit/05_tplink_r5_boot_guard
+new file mode 100644
+index 0000000000..24066d5981
+--- /dev/null
++++ b/target/linux/qualcommax/ipq50xx/base-files/lib/preinit/05_tplink_r5_boot_guard
+@@ -0,0 +1,62 @@
++# TP-Link Archer Air R5 v1: no-UART safety net.
++#
++# 1. Boot guard: TP-Link's U-Boot only falls back to the other rootfs slot
++#    when an image fails to *load*; a kernel that boots and then hangs is
++#    never detected. Count unfinished boots in the U-Boot environment
++#    (r5_bootcount, reset by /etc/init.d/r5-bootok once the system has been
++#    up for 90 s). After 3 unfinished boots in a row, switch tp_boot_idx to
++#    the other slot and reboot. => power-cycling the device 4 times brings
++#    back the previously installed firmware.
++# 2. Failsafe: wait for the DSA "lan" port before preinit configures the
++#    failsafe network on it.
++
++r5_boot_guard() {
++	case "$(board_name)" in
++	tplink,archer-air-r5-v1) ;;
++	*) return 0 ;;
++	esac
++
++	local mtd cfg=/tmp/r5_fw_env.config cnt idx
++
++	mtd=$(grep '"0:APPSBLENV"' /proc/mtd | cut -d: -f1)
++	[ -n "$mtd" ] && [ -c "/dev/$mtd" ] || return 0
++	echo "/dev/$mtd 0x0 0x40000 0x20000" > $cfg
++	mkdir -p /var/lock
++
++	cnt=$(fw_printenv -c $cfg -n r5_bootcount 2>/dev/null)
++	case "$cnt" in
++	''|*[!0-9]*) cnt=0 ;;
++	esac
++	cnt=$((cnt + 1))
++
++	if [ "$cnt" -gt 3 ]; then
++		idx=$(fw_printenv -c $cfg -n tp_boot_idx 2>/dev/null)
++		if [ "$idx" = "1" ]; then idx=0; else idx=1; fi
++		echo "r5-boot-guard: $((cnt - 1)) unfinished boots, switching to slot $idx" > /dev/kmsg
++		printf 'tp_boot_idx %s\nr5_bootcount 0\n' "$idx" > /tmp/r5_env.script
++		fw_setenv -c $cfg -s /tmp/r5_env.script && {
++			sync
++			reboot -f
++		}
++		return 0
++	fi
++
++	echo "r5-boot-guard: unfinished boot count $cnt" > /dev/kmsg
++	fw_setenv -c $cfg r5_bootcount "$cnt"
++}
++
++r5_wait_lan() {
++	case "$(board_name)" in
++	tplink,archer-air-r5-v1) ;;
++	*) return 0 ;;
++	esac
++
++	local i=0
++	while [ ! -e /sys/class/net/lan ] && [ $i -lt 20 ]; do
++		sleep 1
++		i=$((i + 1))
++	done
++}
++
++boot_hook_add preinit_main r5_boot_guard
++boot_hook_add preinit_main r5_wait_lan
+-- 
+2.53.0
+

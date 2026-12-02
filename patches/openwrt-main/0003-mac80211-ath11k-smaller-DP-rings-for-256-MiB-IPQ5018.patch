@@ -1,0 +1,71 @@
+From 7daf82f298abf993421237213a220488f3b6ed70 Mon Sep 17 00:00:00 2001
+From: Kerem Aslan <65618569+Kerem-Aslan@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 12:15:19 +0300
+Subject: [PATCH 3/5] mac80211: ath11k: smaller DP rings for 256 MiB IPQ5018
+ boards
+
+With the default DP ring sizes ath11k allocates ~77 MB of host memory
+for the IPQ5018 + QCN6122 pair and a 256 MiB board runs out of memory.
+Reduce the TX completion, REO, RXDMA and monitor rings.
+
+Not upstreamable as is (applies to every ath11k device); kept here for
+the Archer Air R5.
+
+Signed-off-by: Kerem Aslan <65618569+Kerem-Aslan@users.noreply.github.com>
+---
+ ...990-ath11k-r5-256m-lowmem-ring-sizes.patch | 43 +++++++++++++++++++
+ 1 file changed, 43 insertions(+)
+ create mode 100644 package/kernel/mac80211/patches/ath11k/990-ath11k-r5-256m-lowmem-ring-sizes.patch
+
+diff --git a/package/kernel/mac80211/patches/ath11k/990-ath11k-r5-256m-lowmem-ring-sizes.patch b/package/kernel/mac80211/patches/ath11k/990-ath11k-r5-256m-lowmem-ring-sizes.patch
+new file mode 100644
+index 0000000000..88a492bcd9
+--- /dev/null
++++ b/package/kernel/mac80211/patches/ath11k/990-ath11k-r5-256m-lowmem-ring-sizes.patch
+@@ -0,0 +1,43 @@
++From: r5-port
++Subject: [PATCH] ath11k: smaller DP rings for 256 MiB IPQ5018 boards (Archer Air R5 test)
++
++Default ring sizes allocate ~38 MiB of RX/monitor buffers per radio, which
++exhausts a 256 MiB IPQ5018 + QCN6122 board. Use QSDK-like low-memory sizes.
++---
++--- a/drivers/net/wireless/ath/ath11k/dp.h	2026-12-01 22:36:54.162577606 +0300
+++++ b/drivers/net/wireless/ath/ath11k/dp.h	2026-12-01 22:36:54.181012422 +0300
++@@ -205,24 +205,24 @@
++ #define DP_WBM_RELEASE_RING_SIZE	64
++ #define DP_TCL_DATA_RING_SIZE		512
++ #define DP_TCL_DATA_RING_SIZE_WCN6750	2048
++-#define DP_TX_COMP_RING_SIZE		32768
+++#define DP_TX_COMP_RING_SIZE		8192
++ #define DP_TX_IDR_SIZE			DP_TX_COMP_RING_SIZE
++ #define DP_TCL_CMD_RING_SIZE		32
++ #define DP_TCL_STATUS_RING_SIZE		32
++ #define DP_REO_DST_RING_MAX		4
++-#define DP_REO_DST_RING_SIZE		2048
+++#define DP_REO_DST_RING_SIZE		1024
++ #define DP_REO_REINJECT_RING_SIZE	32
++ #define DP_RX_RELEASE_RING_SIZE		1024
++ #define DP_REO_EXCEPTION_RING_SIZE	128
++ #define DP_REO_CMD_RING_SIZE		256
++-#define DP_REO_STATUS_RING_SIZE		2048
++-#define DP_RXDMA_BUF_RING_SIZE		4096
++-#define DP_RXDMA_REFILL_RING_SIZE	2048
++-#define DP_RXDMA_ERR_DST_RING_SIZE	1024
++-#define DP_RXDMA_MON_STATUS_RING_SIZE	1024
++-#define DP_RXDMA_MONITOR_BUF_RING_SIZE	4096
++-#define DP_RXDMA_MONITOR_DST_RING_SIZE	2048
++-#define DP_RXDMA_MONITOR_DESC_RING_SIZE	4096
+++#define DP_REO_STATUS_RING_SIZE		512
+++#define DP_RXDMA_BUF_RING_SIZE		1024
+++#define DP_RXDMA_REFILL_RING_SIZE	1024
+++#define DP_RXDMA_ERR_DST_RING_SIZE	512
+++#define DP_RXDMA_MON_STATUS_RING_SIZE	256
+++#define DP_RXDMA_MONITOR_BUF_RING_SIZE	512
+++#define DP_RXDMA_MONITOR_DST_RING_SIZE	512
+++#define DP_RXDMA_MONITOR_DESC_RING_SIZE	512
++ 
++ #define DP_RX_RELEASE_RING_NUM	3
++ 
+-- 
+2.53.0
+

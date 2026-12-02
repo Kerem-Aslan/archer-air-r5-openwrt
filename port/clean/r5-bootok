@@ -1,0 +1,30 @@
+#!/bin/sh /etc/rc.common
+# TP-Link Archer Air R5 v1: mark this boot as good (see
+# /lib/preinit/05_tplink_r5_boot_guard) - but only once the box is really
+# reachable: it must have a default route, i.e. a DHCP lease from the main
+# router (AP) or the WAN. A firmware that boots but loses its network keeps
+# the counter, so 4 power cycles bring back the other slot.
+
+START=99
+
+boot() {
+	case "$(board_name)" in
+	tplink,archer-air-r5-v1) ;;
+	*) return 0 ;;
+	esac
+
+	(
+		i=0
+		while [ $i -lt 60 ]; do
+			sleep 10
+			i=$((i + 1))
+			[ $i -ge 6 ] || continue
+			ip -4 route 2>/dev/null | grep -q '^default' || continue
+			[ "$(fw_printenv -n r5_bootcount 2>/dev/null)" = "0" ] || \
+				fw_setenv r5_bootcount 0
+			logger -t r5-bootok "boot marked good after $((i * 10)) s"
+			exit 0
+		done
+		logger -t r5-bootok "no default route after 600 s, boot NOT marked good"
+	) >/dev/null 2>&1 &
+}

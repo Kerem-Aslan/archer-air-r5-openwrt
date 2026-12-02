@@ -1,0 +1,40 @@
+#!/bin/sh
+# First-boot settings for the Archer Air R5 as an ACCESS POINT.
+# The AP image ships without firewall, dnsmasq, odhcpd and ppp. Both jacks
+# are bridged; the address comes from the main router by DHCP (hostname
+# ArcherAirR5); fallback address 192.168.10.1/24 on the same bridge.
+# Runs only on a fresh configuration: settings kept across a sysupgrade
+# are left alone.
+
+[ "$(cat /tmp/sysinfo/board_name 2>/dev/null)" = "tplink,archer-air-r5-v1" ] || exit 0
+[ "$(uci -q get network.lan_fallback.ipaddr)" = "192.168.10.1" ] && exit 0
+[ "$(uci -q get network.lan.proto)" = "static" ] || exit 0
+
+uci -q batch <<'EOF'
+set system.@system[0].hostname='ArcherAirR5'
+delete network.wan
+delete network.wan6
+del_list network.@device[0].ports='wan'
+add_list network.@device[0].ports='wan'
+set network.lan.proto='dhcp'
+delete network.lan.ipaddr
+delete network.lan.netmask
+delete network.lan.ip6assign
+set network.lan.hostname='ArcherAirR5'
+set network.lan6=interface
+set network.lan6.device='@lan'
+set network.lan6.proto='dhcpv6'
+set network.lan6.reqprefix='no'
+set network.lan_fallback=interface
+set network.lan_fallback.device='br-lan'
+set network.lan_fallback.proto='static'
+set network.lan_fallback.ipaddr='192.168.10.1'
+set network.lan_fallback.netmask='255.255.255.0'
+commit system
+commit network
+EOF
+
+# optional personal Wi-Fi defaults (not part of the public images)
+[ -x /etc/init.d/r5-wifi-firstboot ] && /etc/init.d/r5-wifi-firstboot enable
+
+exit 0

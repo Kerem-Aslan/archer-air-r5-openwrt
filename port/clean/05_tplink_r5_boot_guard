@@ -1,0 +1,62 @@
+# TP-Link Archer Air R5 v1: no-UART safety net.
+#
+# 1. Boot guard: TP-Link's U-Boot only falls back to the other rootfs slot
+#    when an image fails to *load*; a kernel that boots and then hangs is
+#    never detected. Count unfinished boots in the U-Boot environment
+#    (r5_bootcount, reset by /etc/init.d/r5-bootok once the system has been
+#    up for 90 s). After 3 unfinished boots in a row, switch tp_boot_idx to
+#    the other slot and reboot. => power-cycling the device 4 times brings
+#    back the previously installed firmware.
+# 2. Failsafe: wait for the DSA "lan" port before preinit configures the
+#    failsafe network on it.
+
+r5_boot_guard() {
+	case "$(board_name)" in
+	tplink,archer-air-r5-v1) ;;
+	*) return 0 ;;
+	esac
+
+	local mtd cfg=/tmp/r5_fw_env.config cnt idx
+
+	mtd=$(grep '"0:APPSBLENV"' /proc/mtd | cut -d: -f1)
+	[ -n "$mtd" ] && [ -c "/dev/$mtd" ] || return 0
+	echo "/dev/$mtd 0x0 0x40000 0x20000" > $cfg
+	mkdir -p /var/lock
+
+	cnt=$(fw_printenv -c $cfg -n r5_bootcount 2>/dev/null)
+	case "$cnt" in
+	''|*[!0-9]*) cnt=0 ;;
+	esac
+	cnt=$((cnt + 1))
+
+	if [ "$cnt" -gt 3 ]; then
+		idx=$(fw_printenv -c $cfg -n tp_boot_idx 2>/dev/null)
+		if [ "$idx" = "1" ]; then idx=0; else idx=1; fi
+		echo "r5-boot-guard: $((cnt - 1)) unfinished boots, switching to slot $idx" > /dev/kmsg
+		printf 'tp_boot_idx %s\nr5_bootcount 0\n' "$idx" > /tmp/r5_env.script
+		fw_setenv -c $cfg -s /tmp/r5_env.script && {
+			sync
+			reboot -f
+		}
+		return 0
+	fi
+
+	echo "r5-boot-guard: unfinished boot count $cnt" > /dev/kmsg
+	fw_setenv -c $cfg r5_bootcount "$cnt"
+}
+
+r5_wait_lan() {
+	case "$(board_name)" in
+	tplink,archer-air-r5-v1) ;;
+	*) return 0 ;;
+	esac
+
+	local i=0
+	while [ ! -e /sys/class/net/lan ] && [ $i -lt 20 ]; do
+		sleep 1
+		i=$((i + 1))
+	done
+}
+
+boot_hook_add preinit_main r5_boot_guard
+boot_hook_add preinit_main r5_wait_lan

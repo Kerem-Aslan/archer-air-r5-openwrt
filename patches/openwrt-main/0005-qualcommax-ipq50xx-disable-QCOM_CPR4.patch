@@ -1,0 +1,25 @@
+From c2bcf108f553b88cd081e6f3a6a31f94c2337fcd Mon Sep 17 00:00:00 2001
+From: Kerem Aslan <65618569+Kerem-Aslan@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 12:15:19 +0300
+Subject: [PATCH 5/5] qualcommax: ipq50xx: disable QCOM_CPR4
+
+The CPR driver switch left the symbol unset for ipq50xx, which stops the
+kernel build at an interactive prompt.
+
+Signed-off-by: Kerem Aslan <65618569+Kerem-Aslan@users.noreply.github.com>
+---
+ target/linux/qualcommax/ipq50xx/config-default | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/target/linux/qualcommax/ipq50xx/config-default b/target/linux/qualcommax/ipq50xx/config-default
+index 97d6081e03..f8e0997201 100644
+--- a/target/linux/qualcommax/ipq50xx/config-default
++++ b/target/linux/qualcommax/ipq50xx/config-default
+@@ -26,3 +26,4 @@ CONFIG_QCOM_TMEL_QMP_MAILBOX=y
+ CONFIG_SPI_QPIC_SNAND=y
+ CONFIG_STMMAC_ETH=y
+ CONFIG_STMMAC_PLATFORM=y
++# CONFIG_QCOM_CPR4 is not set
+-- 
+2.53.0
+
