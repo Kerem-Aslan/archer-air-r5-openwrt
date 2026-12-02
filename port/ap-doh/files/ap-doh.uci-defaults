@@ -1,6 +1,7 @@
 #!/bin/sh
 # One-time setup of https-dns-proxy for the AP: no dnsmasq, no firewall,
-# a single Cloudflare instance listening on all addresses (port 5053).
+# listen on all addresses. No resolver is preset: the user picks one
+# (LuCI: Services -> HTTPS DNS Proxy), and ap-doh stays off until enabled.
 [ "$(uci -q get https-dns-proxy.config.ap_doh)" = 1 ] && exit 0
 cat > /etc/config/https-dns-proxy <<'CFG'
 config main 'config'
@@ -17,9 +18,5 @@ config main 'config'
 	option listen_addr '::'
 	option force_ip_family 'auto'
 
-config https-dns-proxy
-	option bootstrap_dns '1.1.1.1,1.0.0.1,2606:4700:4700::1111,2606:4700:4700::1001'
-	option resolver_url 'https://cloudflare-dns.com/dns-query'
-	option listen_port '5053'
 CFG
 exit 0

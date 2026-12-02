@@ -68,14 +68,13 @@ define Package/zapret-ap/install
 	$(CP) $(PKG_BUILD_DIR)/ipset/* $(1)$(Z)/ipset/
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/blockcheck.sh $(1)$(Z)/
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/docs/LICENSE.txt $(1)$(Z)/
-	$(INSTALL_DIR) $(1)/etc/init.d $(1)/etc/config $(1)/etc/zapret-ap $(1)/etc/uci-defaults
+	$(INSTALL_DIR) $(1)/etc/init.d $(1)/etc/config $(1)/etc/zapret-ap
 	$(INSTALL_BIN) ./files/zapret-ap.init $(1)/etc/init.d/zapret-ap
 	$(INSTALL_BIN) ./files/zapret-ap-l2.init $(1)/etc/init.d/zapret-ap-l2
 	$(INSTALL_CONF) ./files/zapret-ap.config $(1)/etc/config/zapret-ap
 	$(INSTALL_DATA) ./files/hosts-user.txt $(1)/etc/zapret-ap/hosts-user.txt
 	$(INSTALL_DATA) ./files/hosts-exclude.txt $(1)/etc/zapret-ap/hosts-exclude.txt
 	touch $(1)/etc/zapret-ap/hosts-auto.txt
-	$(INSTALL_BIN) ./files/zapret-ap.uci-defaults $(1)/etc/uci-defaults/95-zapret-ap
 endef
 
 $(eval $(call BuildPackage,zapret-ap))

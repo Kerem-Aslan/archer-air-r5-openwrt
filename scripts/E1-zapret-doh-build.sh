@@ -12,7 +12,7 @@ for p in zapret ap-doh; do
 	rm -rf package/$n; mkdir -p package/$n
 	cp -r $D/port/$p/. package/$n/
 	find package/$n -type f -exec sed -i 's/\r$//' {} +
-	chmod 755 package/$n/files/*.init package/$n/files/*.uci-defaults
+	chmod 755 package/$n/files/*.init; chmod 755 package/$n/files/*.uci-defaults 2>/dev/null || true
 done
 rm -rf package/zapret-ap/kernel
 cp $D/port/zapret/kernel/*.patch target/linux/qualcommax/patches-6.18/
@@ -40,5 +40,6 @@ echo "-- rootfs:"; ls -la $R/opt/zapret/nfq/nfqws $R/etc/init.d/zapret-ap $R/etc
 ls $R/etc/rc.d | grep -E "firewall|dnsmasq|odhcpd" || echo "(no firewall/dnsmasq/odhcpd)"
 file $R/opt/zapret/nfq/nfqws
 cat $R/etc/sysctl.d/95-r5-lowmem.conf | grep -v "^#"
+echo "-- defaults (must be off, no resolver):"; grep -E "enabled|^\s*list opt" $R/etc/config/zapret-ap $R/etc/config/ap-doh; wc -c < $R/etc/zapret-ap/hosts-user.txt; ls $R/etc/uci-defaults/
 modinfo -p $(find $R/lib/modules -name rtl8365mb.ko) 2>/dev/null || strings $(find $R/lib/modules -name rtl8365mb.ko) | grep -m1 bridge_offload
 echo "== done $(date +%T)"

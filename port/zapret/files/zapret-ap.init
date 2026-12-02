@@ -71,6 +71,19 @@ start_service() {
 	config_get_bool debug main debug 0
 	OPTS=""
 	config_list_foreach main opt add_opt
+	if [ -z "$OPTS" ]; then
+		logger -t zapret-ap "enabled, but no strategy ('list opt') configured: not started"
+		rules_del
+		return 0
+	fi
+
+	# nfqws sends its packets from the R5 with the client's source address; an
+	# IPv6 default route restricted to the R5's own prefix would not carry them
+	if [ "$(uci -q get network.lan6.proto)" = dhcpv6 ] && [ "$(uci -q get network.lan6.sourcefilter)" != 0 ]; then
+		uci set network.lan6.sourcefilter='0'
+		uci commit network
+		ubus call network reload
+	fi
 
 	touch $DIR/hosts-user.txt $DIR/hosts-exclude.txt $DIR/hosts-auto.txt
 	chmod 644 $DIR/hosts-user.txt $DIR/hosts-exclude.txt

@@ -22,8 +22,10 @@ subnet4() {
 	echo "$(( (n >> 24) & 255 )).$(( (n >> 16) & 255 )).$(( (n >> 8) & 255 )).$(( n & 255 ))/$len"
 }
 
+# the proxy must listen on all addresses (listen_addr '::'): clients' DNS is
+# DNATed to the bridge's own address, not to 127.0.0.1
 listening() {
-	netstat -lnu 2>/dev/null | grep -q "[:.]$1 "
+	netstat -lnu 2>/dev/null | grep -qE "(:::|0\.0\.0\.0:)$1 "
 }
 
 do_start() {
@@ -36,7 +38,7 @@ do_start() {
 
 	while ! listening "$port"; do
 		i=$((i + 1))
-		[ $i -gt 30 ] && { logger -t ap-doh "DoH proxy not listening on $port, DNS not redirected"; stop; return 1; }
+		[ $i -gt 30 ] && { logger -t ap-doh "no DoH proxy listening on all addresses, port $port (https-dns-proxy: resolver set, listen address ::?): DNS not redirected"; stop; return 1; }
 		sleep 1
 	done
 	mac=$(cat /sys/class/net/$br/address) || return 1
