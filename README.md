@@ -157,8 +157,9 @@ It is the Archer AX55 v1 / AX5x-256M design with two jacks.
 ## Recovery (no UART)
 
 - **Boot guard:** a boot counts as good once the R5 has a default route
-  (DHCP from your router). After 3 boots without one in a row, the 4th
-  switches to the other slot. So: power-cycle 4 times, ~1 minute apart.
+  (DHCP from your router) or a neighbour on the network (a client talking to
+  it). After 3 unfinished boots in a row, the 4th switches to the other slot.
+  So: power-cycle 4 times, ~1 minute apart.
 - **Failsafe:** press Reset repeatedly from ~5 s to ~20 s after power-on; the
   LED blinks red fast; SSH to 192.168.1.1 on the `lan` jack (PC
   192.168.1.10/24). *Not yet confirmed on hardware:* in an early build the
