@@ -1,9 +1,12 @@
 #!/bin/sh /etc/rc.common
 # TP-Link Archer Air R5 v1: mark this boot as good (see
-# /lib/preinit/05_tplink_r5_boot_guard) - but only once the box is really
-# reachable: it must have a default route, i.e. a DHCP lease from the main
-# router (AP) or the WAN. A firmware that boots but loses its network keeps
-# the counter, so 4 power cycles bring back the other slot.
+# /lib/preinit/05_tplink_r5_boot_guard) once the box is on a working network:
+# it has a default route (DHCP lease from the main router, or a WAN uplink),
+# or something on the network talks to it (a neighbour entry: a LAN client,
+# a Wi-Fi client, the main router). A router whose WAN is not set up yet
+# still counts as good as soon as a client is attached. A firmware that
+# boots but loses its network keeps the counter, so 4 power cycles bring
+# back the other slot.
 
 START=99
 
@@ -19,12 +22,18 @@ boot() {
 			sleep 10
 			i=$((i + 1))
 			[ $i -ge 6 ] || continue
-			ip -4 route 2>/dev/null | grep -q '^default' || continue
+			if ip -4 route 2>/dev/null | grep -q '^default'; then
+				why="default route"
+			elif ip neigh show 2>/dev/null | grep -qE 'REACHABLE|STALE|DELAY|PROBE'; then
+				why="neighbour on the network"
+			else
+				continue
+			fi
 			[ "$(fw_printenv -n r5_bootcount 2>/dev/null)" = "0" ] || \
 				fw_setenv r5_bootcount 0
-			logger -t r5-bootok "boot marked good after $((i * 10)) s"
+			logger -t r5-bootok "boot marked good after $((i * 10)) s ($why)"
 			exit 0
 		done
-		logger -t r5-bootok "no default route after 600 s, boot NOT marked good"
+		logger -t r5-bootok "no network after 600 s, boot NOT marked good"
 	) >/dev/null 2>&1 &
 }
