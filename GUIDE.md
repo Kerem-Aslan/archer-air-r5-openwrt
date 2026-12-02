@@ -250,6 +250,12 @@ Set the time zone first (*System -> System*).
   `/etc/config/*` is kept, so your Wi-Fi, zapret and DoH settings survive.
 - Files you added outside `/etc/config` survive only if they are listed in
   `/etc/sysupgrade.conf`.
+- A package's settings file that you never changed is replaced by the new
+  image's version. The first zapret images (2026.12.02) came with a preset
+  strategy, Cloudflare DoH and a Discord list; newer ones have zapret and
+  DoH off. If you used those presets unchanged, turn zapret and DoH on again
+  after the update (section 3). To keep the host list, add
+  `/etc/zapret-ap/hosts-user.txt` to `/etc/sysupgrade.conf` first.
 - The update goes to the other flash slot, and the running one stays as a
   fallback. If the new image doesn't come up, see *Recovery* in the README
   (power-cycle 4 times).
