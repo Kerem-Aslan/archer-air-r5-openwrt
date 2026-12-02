@@ -34,7 +34,4 @@ commit system
 commit network
 EOF
 
-# optional personal Wi-Fi defaults (not part of the public images)
-[ -x /etc/init.d/r5-wifi-firstboot ] && /etc/init.d/r5-wifi-firstboot enable
-
 exit 0

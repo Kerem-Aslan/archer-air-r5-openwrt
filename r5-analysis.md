@@ -25,11 +25,11 @@
 
 ## 1. Working environment and setup
 
-Everything was done in **WSL2 Ubuntu-26.04**. (The WSL disk path was registered as `d:WSL`; it was corrected to `D:\WSL` and the old value was saved to `notes/wsl-registry-backup.txt`.)
+Everything was done in **WSL2 Ubuntu-26.04**.
 
 | Folder | Contents |
 |---|---|
-| `firmware/` | The ZIP you downloaded (untouched) |
+| `firmware/` | The stock firmware ZIP from TP-Link (untouched) |
 | `encrypted/` | Encrypted `.bin` files (v1.2.2, v1.1.6, `old/` 1.0.0–1.1.4) |
 | `decrypted/` | `r5-v*.dec`, outputs of tp-link-decrypt |
 | `extracted/v1.2.2`, `extracted/v1.1.6` | `kernel.itb`, `fit-list.txt`, `dtb/`, `dts/`, `bdf/`, `rootfs-selected/` |
@@ -43,9 +43,6 @@ Running a script from Windows: `MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-26.04 -- ba
 ### 1.1 Installing tools (`scripts/01-install-tools.sh`, as root)
 
 ```bash
-# apt in WSL: IPv6 had no route and archive.ubuntu.com timed out, so:
-echo 'Acquire::ForceIPv4 "true";' > /etc/apt/apt.conf.d/99force-ipv4
-sed -i 's#http://\(archive\|security\).ubuntu.com/ubuntu/\?#http://mirrors.edge.kernel.org/ubuntu/#' /etc/apt/sources.list.d/ubuntu.sources   # scripts/02-switch-mirror.sh
 apt-get install -y binwalk device-tree-compiler squashfs-tools xxd libssl-dev build-essential pipx \
   mtd-utils binutils-multiarch binutils-arm-linux-gnueabi binutils-aarch64-linux-gnu cargo rustc \
   liblzma-dev libbz2-dev zlib1g-dev libfontconfig1-dev u-boot-tools 7zip jq lz4 zstd

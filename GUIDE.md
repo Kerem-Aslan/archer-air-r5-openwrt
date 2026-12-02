@@ -158,9 +158,7 @@ Example: for the AP image, `openwrt-r5-nss-ap-factory.bin` first, later
    ```
 
    Each line shows the time in seconds for a query over an already open
-   connection, which is how the proxy works (e.g. `0.021` = 21 ms). For ad
-   blocking, pick a filtering provider instead, such as AdGuard DNS or NextDNS
-   with your account profile. This costs no RAM on the R5.
+   connection, which is how the proxy works (e.g. `0.021` = 21 ms).
 2. Add it in LuCI (*Services -> HTTPS DNS Proxy*, keep listen port `5053` and
    the listen address empty, which means all addresses), or on the command
    line, for example NextDNS without an account:
@@ -195,7 +193,7 @@ Then open a blocked site on a phone that is connected to the R5's Wi-Fi.
 
 ## 4. Devices that are not connected to the R5
 
-You have three options. The first is the easiest:
+You have two options. The first is the easiest:
 
 1. **Move them to the R5's Wi-Fi.** They then get everything: zapret, DoH and IPv6.
 2. **DNS only, for the whole network:** in your main router's DHCP settings,
@@ -213,39 +211,13 @@ You have three options. The first is the easiest:
      and package updates keep working:
      `uci set network.lan.peerdns=0; uci add_list network.lan.dns=<router address>; uci commit network`
      (takes effect after the next restart).
-3. **Gateway via the R5:** not supported out of the box. A device whose
-   default gateway is the R5 would need an extra nftables rule for routed
-   traffic and `send_redirects=0`. It also loses internet whenever the R5 is
-   down, and its IPv6 still goes around the R5.
 
 ## 5. Optional settings
 
 | What | How | Cost |
 |---|---|---|
 | Band steering (move clients from 2.4 to 5 GHz without dropping them) | On each `wifi-iface` in `/etc/config/wireless`: `option ieee80211k '1'` and `option bss_transition '1'`, then `wifi reload`. usteer is preinstalled. | None. Needs the full hostapd (`wpad-mbedtls`), which every image ships. With `wpad-basic` the interface would not come up. |
-| Quieter log | `uci set usteer.@usteer[0].debug_level=1; uci commit usteer; /etc/init.d/usteer restart` | None. The log (128 KB) otherwise fills with connect/disconnect lines. |
 | Bridge STP | Leave it off on the AP (*Network -> Interfaces -> Devices -> br-lan*) | With STP on, every Wi-Fi restart blocks the port for 16 s. |
-| Status LED off at night | See below | None |
-
-Status LED off from 21:00 to 06:00:
-
-```sh
-cat > /etc/led-night.sh <<'EOF'
-#!/bin/sh
-# usage: led-night.sh [on|off]   (no argument: pick by current hour)
-L=/sys/class/leds/blue:status
-case "$1" in on) v=1 ;; off) v=0 ;;
-*) h=$(date +%H); h=${h#0}; if [ "$h" -ge 21 ] || [ "$h" -lt 6 ]; then v=0; else v=1; fi ;; esac
-echo none > $L/trigger; echo $v > $L/brightness
-EOF
-chmod 755 /etc/led-night.sh
-printf '0 21 * * * /etc/led-night.sh off\n0 6 * * * /etc/led-night.sh on\n' >> /etc/crontabs/root
-sed -i '/^exit 0/i (sleep 90; /etc/led-night.sh) \&' /etc/rc.local   # after boot sets the LED
-echo /etc/led-night.sh >> /etc/sysupgrade.conf                       # keep it across updates
-/etc/init.d/cron restart
-```
-
-Set the time zone first (*System -> System*).
 
 ## 6. Updating
 
@@ -254,11 +226,8 @@ Set the time zone first (*System -> System*).
 - Files you added outside `/etc/config` survive only if they are listed in
   `/etc/sysupgrade.conf`.
 - A package's settings file that you never changed is replaced by the new
-  image's version. The first zapret images (2026.12.02) came with a preset
-  strategy, Cloudflare DoH and a Discord list; newer ones have zapret and
-  DoH off. If you used those presets unchanged, turn zapret and DoH on again
-  after the update (section 3). To keep the host list, add
-  `/etc/zapret-ap/hosts-user.txt` to `/etc/sysupgrade.conf` first.
+  image's version. If you filled `/etc/zapret-ap/hosts-user.txt`, it counts
+  as changed and is kept; to be safe, list it in `/etc/sysupgrade.conf`.
 - The update goes to the other flash slot, and the running one stays as a
   fallback. If the new image doesn't come up, see *Recovery* in the README
   (power-cycle 4 times).

@@ -10,7 +10,7 @@ UI, without opening the case or UART**. Images for use as an **access point**
 > file at hand.
 
 **Not sure which image you need, or how to set it up? See [GUIDE.md](GUIDE.md)**
-(image choice, limits, setup, using the R5's DNS for the whole network).
+(image choice, limits, setup).
 
 ## Downloads (Releases)
 
@@ -85,8 +85,7 @@ on, the image behaves like the plain AP image. Setup steps:
   Wi-Fi measured with zapret running).
   - Strategy: `cd /opt/zapret && FWTYPE=nftables ./blockcheck.sh` finds one
     for your ISP; it goes into `/etc/config/zapret-ap` (`list opt`, examples
-    in the file). On the author's Turkish ISP,
-    `--dpi-desync=multisplit --dpi-desync-split-pos=2` works.
+    in the file).
   - `hostlist_mode all` (default): applied to every connection, so a blocked
     site opens on the first try (exceptions go to
     `/etc/zapret-ap/hosts-exclude.txt`). With a strategy that sends fake
@@ -196,7 +195,7 @@ It is the Archer AX55 v1 / AX5x-256M design with two jacks.
 | `GUIDE.md` | which image for which situation, limits, setup and optional settings |
 | `patches/openwrt-main/` | 5 commits for OpenWrt main (base commit in `BASE`) |
 | `patches/openwrt-nss-edma/` | 2 commits for kuncy7/openwrt-nss-edma, also sent as [PR #99](https://github.com/kuncy7/openwrt-nss-edma/pull/99) |
-| `port/clean/`, `port/nss/` | DTS, boot guard, AP first-boot defaults (`90-r5-ap-mode`), low-memory sysctls, optional personal Wi-Fi defaults |
+| `port/clean/`, `port/nss/` | DTS, boot guard, AP first-boot defaults (`90-r5-ap-mode`), low-memory sysctls |
 | `port/zapret/`, `port/ap-doh/` | OpenWrt packages `zapret-ap` and `ap-doh`, and the rtl8365mb `bridge_offload` kernel patch |
 | `configs/` | package selection per image (`common-ap`, `common-router`, `nss`, `nss-router`, `zapret`), used by CI |
 | `port/ipq-wifi/` | board-2.bin files from the EU stock firmware |

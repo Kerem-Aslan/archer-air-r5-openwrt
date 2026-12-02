@@ -27,3 +27,10 @@ NUL
 /port/*.patch
 /port/ipq5018-archer-air-r5-v1.dts
 /scripts/decrypt_tpcfg.py
+
+# personal / local-machine only (kept on disk, not part of the port)
+/port/clean/r5-wifi-firstboot
+/scripts/mirrortest.sh
+/scripts/netspeed.sh
+/scripts/02-switch-mirror.sh
+/scripts/watch-build7.sh
