@@ -1,8 +1,7 @@
-From de6510470d42547f16b50169124460cbfbeaba2e Mon Sep 17 00:00:00 2001
+From 413c85538fe040e539956293a2e16dba5c335689 Mon Sep 17 00:00:00 2001
 From: Kerem Aslan <65618569+Kerem-Aslan@users.noreply.github.com>
 Date: Wed, 2 Dec 2026 12:10:50 +0300
-Subject: [PATCH 1/2] qualcommax: ipq50xx: add support for TP-Link Archer Air
- R5 v1
+Subject: [PATCH 1/2] qualcommax: ipq50xx: add support for TP-Link Archer Air R5 v1
 
 Hardware:
 - SoC: Qualcomm IPQ5018
@@ -16,15 +15,16 @@ Hardware:
 - No USB
 
 The board is the Archer AX5x 256 MB design (same partition layout,
-tp_data, A/B boot through tp_boot_idx) with two jacks. Stock drives
-GPIO 17 low and GPIO 38 high ("chain0_5g"/"chain1_5g"); kept as hogs.
+tp_data, A/B boot through tp_boot_idx) with two jacks. GPIO 17 low and
+GPIO 38 high are hogs with the levels the stock firmware drives them at
+(gpio-leds "chain0_5g"/"chain1_5g"); not tried without them.
 256 MB settings as on the AX58 v2: NSS region 8 MiB, coherent_pool=512K,
 ath11k firmware memory mode 2 on both radios. Board data from the EU
 stock firmware (1.2.2).
 
-The stock U-Boot picks the FIT configuration by machine id; the kernel
-FIT carries config@mp03.3-c3 plus copies named config@mp03.3 and
-config@mp03.3-c2 (scripts/fit-dup-config.sh).
+The stock U-Boot picks the FIT configuration by machine id. The R5's
+U-Boot environment has machid=8040002, which selects config@mp03.3,
+as on the Archer AX53 v2 and AX58 v2.
 
 Installation, no UART needed: the stock web UI (Firmware Update, tested
 on 1.2.2) accepts factory.bin. Its updater verifies RSA only for the
@@ -43,35 +43,85 @@ Phone speedtest through the AP: 930 Mbit/s down at ~10 % CPU
 Signed-off-by: Kerem Aslan <65618569+Kerem-Aslan@users.noreply.github.com>
 ---
  .github/ci/ipq50xx/256m.config                |   1 +
+ .github/workflows/build-ipq50xx.yml           |   5 +-
+ README.ipq50xx.md                             |  11 +-
  .../uboot-envtools/files/qualcommax_ipq50xx   |   1 +
  package/firmware/ipq-wifi/Makefile            |   2 +
  .../board-tplink_archer-air-r5-v1.ipq5018     | Bin 0 -> 393460 bytes
  .../board-tplink_archer-air-r5-v1.qcn6122     | Bin 0 -> 393460 bytes
- scripts/fit-dup-config.sh                     |  25 +
- .../dts/ipq5018-archer-air-r5-v1.dts          | 428 ++++++++++++++++++
- target/linux/qualcommax/image/ipq50xx.mk      |  33 ++
- .../ipq50xx/base-files/etc/board.d/02_network |   4 +
+ .../dts/ipq5018-archer-air-r5-v1.dts          | 431 ++++++++++++++++++
+ target/linux/qualcommax/image/ipq50xx.mk      |  27 ++
+ .../ipq50xx/base-files/etc/board.d/02_network |   2 +
  .../etc/hotplug.d/firmware/11-ath11k-caldata  |   2 +
  .../base-files/lib/preinit/09_mount_tp_data   |   2 +-
  .../base-files/lib/upgrade/platform.sh        |   1 +
- 12 files changed, 498 insertions(+), 1 deletion(-)
+ 13 files changed, 482 insertions(+), 3 deletions(-)
  create mode 100644 package/firmware/ipq-wifi/files/board-tplink_archer-air-r5-v1.ipq5018
  create mode 100644 package/firmware/ipq-wifi/files/board-tplink_archer-air-r5-v1.qcn6122
- create mode 100755 scripts/fit-dup-config.sh
  create mode 100644 target/linux/qualcommax/dts/ipq5018-archer-air-r5-v1.dts
 
 diff --git a/.github/ci/ipq50xx/256m.config b/.github/ci/ipq50xx/256m.config
-index 21167ae3a5..e25140f917 100644
+index 893b245f72..914cf30fd1 100644
 --- a/.github/ci/ipq50xx/256m.config
 +++ b/.github/ci/ipq50xx/256m.config
-@@ -12,6 +12,7 @@ CONFIG_TARGET_DEVICE_qualcommax_ipq50xx_DEVICE_h3c_magic-rc3000-v2=y
+@@ -12,6 +12,7 @@ CONFIG_TARGET_DEVICE_qualcommax_ipq50xx_DEVICE_h3c_magic-rc3000-v1=y
+ CONFIG_TARGET_DEVICE_qualcommax_ipq50xx_DEVICE_h3c_magic-rc3000-v2=y
  CONFIG_TARGET_DEVICE_qualcommax_ipq50xx_DEVICE_h3c_magic-rc3000-v3=y
  CONFIG_TARGET_DEVICE_qualcommax_ipq50xx_DEVICE_ruijie_rg-ma3063=y
- CONFIG_TARGET_DEVICE_qualcommax_ipq50xx_DEVICE_tplink_archer-ax53-v2=y
 +CONFIG_TARGET_DEVICE_qualcommax_ipq50xx_DEVICE_tplink_archer-air-r5-v1=y
+ CONFIG_TARGET_DEVICE_qualcommax_ipq50xx_DEVICE_tplink_archer-ax53-v2=y
  CONFIG_TARGET_DEVICE_qualcommax_ipq50xx_DEVICE_tplink_archer-ax58-v2=y
  CONFIG_TARGET_DEVICE_qualcommax_ipq50xx_DEVICE_tplink_ex511-v2=y
- CONFIG_TARGET_DEVICE_qualcommax_ipq50xx_DEVICE_xiaomi_cr8806=y
+diff --git a/.github/workflows/build-ipq50xx.yml b/.github/workflows/build-ipq50xx.yml
+index da1a002f1c..1aad151a7b 100644
+--- a/.github/workflows/build-ipq50xx.yml
++++ b/.github/workflows/build-ipq50xx.yml
+@@ -345,12 +345,15 @@ jobs:
+           # (the Archer AX53/AX58 v2), but install otherwise.
+           names=(-name 'openwrt-*-squashfs-sysupgrade.bin'); sums='sysupgrade\.bin'
+           # The H3C Magic boards install from the stock web UI with a factory image (one per
+-          # stock model name on the RC3000s), in both groups.
++          # stock model name on the RC3000s), in both groups, and so does the Archer Air R5 v1
++          # (256m).
+           names+=(-o -name 'openwrt-*-h3c_magic-*-squashfs-factory-*.bin')
+           sums+='|h3c_magic-.*-squashfs-factory-.*\.bin'
+           if [[ "$GROUP" == 256m ]]; then
+             names+=(-o -name 'openwrt-*-xiaomi_mi-router-ax3000t-v2-initramfs-factory.ubi')
+             sums+='|xiaomi_mi-router-ax3000t-v2-initramfs-factory\.ubi'
++            names+=(-o -name 'openwrt-*-tplink_archer-air-r5-v1-squashfs-factory.bin')
++            sums+='|tplink_archer-air-r5-v1-squashfs-factory\.bin'
+           else
+             names+=(-o -name 'openwrt-*-tplink_archer-ax55-v1-initramfs-factory.ubi')
+             sums+='|tplink_archer-ax55-v1-initramfs-factory\.ubi'
+diff --git a/README.ipq50xx.md b/README.ipq50xx.md
+index 326cb35611..8e158575f1 100644
+--- a/README.ipq50xx.md
++++ b/README.ipq50xx.md
+@@ -78,6 +78,15 @@ installed from the stock web UI with their `factory` image
+ (`…-squashfs-factory-<model>.bin`), which the release carries next to the
+ sysupgrade image; the commit that adds each board has the steps.
+ 
++The TP-Link Archer Air R5 v1 is installed from the stock web UI too: *Advanced ->
++System -> Firmware Update* takes
++`openwrt-qualcommax-ipq50xx-tplink_archer-air-r5-v1-squashfs-factory.bin` (tested
++on stock 1.2.2), which the `256m` group's release carries next to the sysupgrade
++image. Back to stock: hold Reset while powering on until the LED is solid red, set
++the PC to 192.168.0.10/24, open http://192.168.0.1 and upload the official TP-Link
++firmware. That recovery page checks the RSA signature, so it refuses OpenWrt
++images.
++
+ The Xiaomi Mi Router AX3000T v2 is the exception for the first install: from
+ stock it is installed from a RAM-booted initramfs (steps in the commit that adds
+ the board; its note that upgrades must also go through the initramfs no longer
+@@ -116,7 +125,7 @@ picks its own memory profile when a radio probes, from the RAM size (see
+ | group | boards | memory profile |
+ |---|---|---|
+ | `std` | 512 MB and 1 GB boards (the release notes list them) | ath11k 512M or 1G by the RAM size (picked at boot), NSS medium |
+-| `256m` | Cudy P5, H3C Magic NX30, H3C Magic RC3000 v1, v2 and v3, Ruijie RG-MA3063, TP-Link Archer AX53 v2, TP-Link Archer AX58 v2, TP-Link EX511 v2, Xiaomi CR8806 (also CR8808, CR8809, Redmi AX3000), Xiaomi Redmi AX3000 (single rootfs layout), Xiaomi Mi Router AX3000T v2 | ath11k 256M (picked at boot), NSS low |
++| `256m` | Cudy P5, H3C Magic NX30, H3C Magic RC3000 v1, v2 and v3, Ruijie RG-MA3063, TP-Link Archer Air R5 v1, TP-Link Archer AX53 v2, TP-Link Archer AX58 v2, TP-Link EX511 v2, Xiaomi CR8806 (also CR8808, CR8809, Redmi AX3000), Xiaomi Redmi AX3000 (single rootfs layout), Xiaomi Mi Router AX3000T v2 | ath11k 256M (picked at boot), NSS low |
+ 
+ The exact configuration of each group is in `.github/ci/ipq50xx/` (`common.config`
+ + `<group>.config` + `kmods-extra.config`) and, for a given release, in the
 diff --git a/package/boot/uboot-tools/uboot-envtools/files/qualcommax_ipq50xx b/package/boot/uboot-tools/uboot-envtools/files/qualcommax_ipq50xx
 index 4e333f579c..759cb1cf0d 100644
 --- a/package/boot/uboot-tools/uboot-envtools/files/qualcommax_ipq50xx
@@ -85,25 +135,25 @@ index 4e333f579c..759cb1cf0d 100644
  tplink,archer-ax55-v1|\
  tplink,archer-ax58-v2|\
 diff --git a/package/firmware/ipq-wifi/Makefile b/package/firmware/ipq-wifi/Makefile
-index 12fca4b2c4..bcd04dbd1b 100644
+index 12fca4b2c4..01d84124b0 100644
 --- a/package/firmware/ipq-wifi/Makefile
 +++ b/package/firmware/ipq-wifi/Makefile
-@@ -117,6 +117,7 @@ ALLWIFIBOARDS:= \
+@@ -115,6 +115,7 @@ ALLWIFIBOARDS:= \
+ 	skspruce_wia3300-20 \
+ 	spectrum_sax1v1k \
  	tcl_linkhub-hh500v \
++	tplink_archer-air-r5-v1 \
  	tplink_archer-ax53-v2 \
  	tplink_archer-ax55-v1 \
-+	tplink_archer-air-r5-v1 \
  	tplink_archer-ax58-v2 \
- 	tplink_archer-c59-v1 \
- 	tplink_archer-c6-v2 \
-@@ -354,6 +355,7 @@ $(eval $(call generate-ipq-wifi-package,spectrum_sax1v1k,Spectrum SAX1V1K))
+@@ -352,6 +353,7 @@ $(eval $(call generate-ipq-wifi-package,ruijie_rg-ma3063,Ruijie RG-MA3063))
+ $(eval $(call generate-ipq-wifi-package,skspruce_wia3300-20,SKSpruce WIA3300-20))
+ $(eval $(call generate-ipq-wifi-package,spectrum_sax1v1k,Spectrum SAX1V1K))
  $(eval $(call generate-ipq-wifi-package,tcl_linkhub-hh500v,TCL LINKHUB HH500V))
++$(eval $(call generate-ipq-wifi-package,tplink_archer-air-r5-v1,TP-Link Archer Air R5 v1))
  $(eval $(call generate-ipq-wifi-package,tplink_archer-ax53-v2,TP-Link Archer AX53 v2))
  $(eval $(call generate-ipq-wifi-package,tplink_archer-ax55-v1,TP-Link Archer AX55 v1))
-+$(eval $(call generate-ipq-wifi-package,tplink_archer-air-r5-v1,TP-Link Archer Air R5 v1))
  $(eval $(call generate-ipq-wifi-package,tplink_archer-ax58-v2,TP-Link Archer AX58 v2))
- $(eval $(call generate-ipq-wifi-package,tplink_archer-c59-v1,TP-Link Archer C59 V1))
- $(eval $(call generate-ipq-wifi-package,tplink_archer-c6-v2,TP-Link Archer C6 V2))
 diff --git a/package/firmware/ipq-wifi/files/board-tplink_archer-air-r5-v1.ipq5018 b/package/firmware/ipq-wifi/files/board-tplink_archer-air-r5-v1.ipq5018
 new file mode 100644
 index 0000000000000000000000000000000000000000..86e1f0e82948928e37c5206477f1607b955c5844
@@ -966,46 +1016,15 @@ T009C72oNAZfB*pkHy8K~AFg7h
 literal 0
 HcmV?d00001
 
-diff --git a/scripts/fit-dup-config.sh b/scripts/fit-dup-config.sh
-new file mode 100755
-index 0000000000..18c0a9c78e
---- /dev/null
-+++ b/scripts/fit-dup-config.sh
-@@ -0,0 +1,25 @@
-+#!/bin/sh
-+# SPDX-License-Identifier: GPL-2.0-only
-+#
-+# fit-dup-config.sh <fit.itb> <config-name>...
-+#
-+# Add extra configuration nodes to an existing FIT image that are exact copies
-+# of its default configuration. TP-Link's QCA U-Boot picks the FIT config by
-+# the "config_name" of its own (machid-selected) DTB; when the exact name is
-+# not known for a board (e.g. config@mp03.3 vs config@mp03.3-c3) every
-+# candidate can point at the same kernel + DTB.
-+set -e
-+f="$1"; shift
-+def=$(fdtget -t s "$f" /configurations default)
-+for c in "$@"; do
-+	[ "$c" = "$def" ] && continue
-+	fdtput -c "$f" "/configurations/$c"
-+	for p in $(fdtget -p "$f" "/configurations/$def"); do
-+		if [ "$p" = "compatible" ]; then
-+			# string list: let the shell split it into separate strings
-+			fdtput -t s "$f" "/configurations/$c" "$p" $(fdtget -t s "$f" "/configurations/$def" "$p")
-+		else
-+			fdtput -t s "$f" "/configurations/$c" "$p" "$(fdtget -t s "$f" "/configurations/$def" "$p")"
-+		fi
-+	done
-+done
 diff --git a/target/linux/qualcommax/dts/ipq5018-archer-air-r5-v1.dts b/target/linux/qualcommax/dts/ipq5018-archer-air-r5-v1.dts
 new file mode 100644
-index 0000000000..c8b549e9f6
+index 0000000000..645b546b1d
 --- /dev/null
 +++ b/target/linux/qualcommax/dts/ipq5018-archer-air-r5-v1.dts
-@@ -0,0 +1,428 @@
+@@ -0,0 +1,431 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
 +/*
-+ * TP-Link Archer Air R5 v1 (EU) - NSS tree variant.
++ * TP-Link Archer Air R5 v1 (EU).
 + *
 + * The board is the Archer AX55 v1 / AX5x 256 MB design (see
 + * ipq5018-tplink-ax5x-256m.dtsi): IPQ5018 + QCN6122 on userpd2, RTL8367S on
@@ -1371,7 +1390,10 @@ index 0000000000..c8b549e9f6
 +		bias-disable;
 +	};
 +
-+	/* stock gpio-leds "chain0_5g"/"chain1_5g": 5 GHz chain enables, keep stock levels */
++	/*
++	 * Levels taken from the stock firmware, which drives these as gpio-leds
++	 * "chain0_5g"/"chain1_5g". Not tried without them.
++	 */
 +	chain0-5g-hog {
 +		gpio-hog;
 +		gpios = <17 GPIO_ACTIVE_HIGH>;
@@ -1432,26 +1454,20 @@ index 0000000000..c8b549e9f6
 +	};
 +};
 diff --git a/target/linux/qualcommax/image/ipq50xx.mk b/target/linux/qualcommax/image/ipq50xx.mk
-index c2641f95d1..36f037b07c 100644
+index f2920df4f6..1f4fb5b827 100644
 --- a/target/linux/qualcommax/image/ipq50xx.mk
 +++ b/target/linux/qualcommax/image/ipq50xx.mk
-@@ -767,6 +767,39 @@ endif
+@@ -711,6 +711,33 @@ define Device/netgear_wax630e
  endef
- TARGET_DEVICES += tplink_archer-ax55-v1
+ TARGET_DEVICES += netgear_wax630e
  
-+define Build/tplink-fit-configs
-+	$(TOPDIR)/scripts/fit-dup-config.sh $@ $(1)
-+endef
-+
 +define Device/tplink_archer-air-r5-v1
 +	$(call Device/FitImageLzma)
 +	$(call Device/UbiFit)
 +	DEVICE_VENDOR := TP-Link
 +	DEVICE_MODEL := Archer Air R5
 +	DEVICE_VARIANT := v1
-+	DEVICE_DTS_CONFIG := config@mp03.3-c3
-+	KERNEL = kernel-bin | lzma | fit lzma $$(KDIR)/image-$$(DEVICE_DTS).dtb | \
-+		tplink-fit-configs config@mp03.3 config@mp03.3-c2
++	DEVICE_DTS_CONFIG := config@mp03.3
 +	SOC := ipq5018
 +	BLOCKSIZE := 128k
 +	PAGESIZE := 2048
@@ -1472,24 +1488,22 @@ index c2641f95d1..36f037b07c 100644
 +endef
 +TARGET_DEVICES += tplink_archer-air-r5-v1
 +
- define Device/tplink_archer-ax58-v2
+ define Device/tplink_archer-ax53-v2
  	$(call Device/FitImageLzma)
  	$(call Device/UbiFit)
 diff --git a/target/linux/qualcommax/ipq50xx/base-files/etc/board.d/02_network b/target/linux/qualcommax/ipq50xx/base-files/etc/board.d/02_network
-index 5f67cd70ec..5f643412c2 100644
+index eff3081cf5..013d0c704e 100644
 --- a/target/linux/qualcommax/ipq50xx/base-files/etc/board.d/02_network
 +++ b/target/linux/qualcommax/ipq50xx/base-files/etc/board.d/02_network
-@@ -7,6 +7,9 @@ ipq50xx_setup_interfaces()
- {
- 	local board="$1"
- 	case $board in
-+	tplink,archer-air-r5-v1)
-+		ucidef_set_interfaces_lan_wan "lan" "wan"
-+		;;
- 	elecom,wrc-x3000gs2|\
- 	elecom,wrc-x3000gst2|\
- 	iodata,wn-dax3000gr|\
-@@ -122,6 +125,7 @@ ipq50xx_setup_macs()
+@@ -52,6 +52,7 @@ ipq50xx_setup_interfaces()
+ 		;;
+ 	linksys,mx6200|\
+ 	liteon,wpx8324|\
++	tplink,archer-air-r5-v1|\
+ 	wallys,dr5018s|\
+ 	yuncore,ax830|\
+ 	yuncore,ax850)
+@@ -123,6 +124,7 @@ ipq50xx_setup_macs()
  		ucidef_set_label_macaddr "$label_mac"
  		;;
  	mercusys,mr80x-v2|\
@@ -1498,10 +1512,10 @@ index 5f67cd70ec..5f643412c2 100644
  	tplink,archer-ax55-v1|\
  	tplink,archer-ax58-v2)
 diff --git a/target/linux/qualcommax/ipq50xx/base-files/etc/hotplug.d/firmware/11-ath11k-caldata b/target/linux/qualcommax/ipq50xx/base-files/etc/hotplug.d/firmware/11-ath11k-caldata
-index 2fd12359ff..02592a2726 100644
+index b7f0dba8c9..a3ffab5a48 100644
 --- a/target/linux/qualcommax/ipq50xx/base-files/etc/hotplug.d/firmware/11-ath11k-caldata
 +++ b/target/linux/qualcommax/ipq50xx/base-files/etc/hotplug.d/firmware/11-ath11k-caldata
-@@ -109,6 +109,7 @@ case "$FIRMWARE" in
+@@ -110,6 +110,7 @@ case "$FIRMWARE" in
  		ath11k_set_macflag
  		ath11k_remove_regdomain
  		;;
@@ -1509,7 +1523,7 @@ index 2fd12359ff..02592a2726 100644
  	tplink,archer-ax55-v1|\
  	tplink,archer-ax58-v2)
  		caldata_extract "0:ART" 0x1000 0x20000
-@@ -246,6 +247,7 @@ case "$FIRMWARE" in
+@@ -248,6 +249,7 @@ case "$FIRMWARE" in
  		ath11k_set_macflag
  		ath11k_remove_regdomain
  		;;
@@ -1531,10 +1545,10 @@ index 4c85369d91..015bdfa82b 100644
  		vol_name="tp_data"
  		;;
 diff --git a/target/linux/qualcommax/ipq50xx/base-files/lib/upgrade/platform.sh b/target/linux/qualcommax/ipq50xx/base-files/lib/upgrade/platform.sh
-index 993d2ee72e..373730f3e8 100644
+index 8d7f618cde..aff4be2aa1 100644
 --- a/target/linux/qualcommax/ipq50xx/base-files/lib/upgrade/platform.sh
 +++ b/target/linux/qualcommax/ipq50xx/base-files/lib/upgrade/platform.sh
-@@ -536,6 +536,7 @@ platform_do_upgrade() {
+@@ -558,6 +558,7 @@ platform_do_upgrade() {
  		remove_oem_ubi_volume kernel
  		nand_do_upgrade "$1"
  		;;
