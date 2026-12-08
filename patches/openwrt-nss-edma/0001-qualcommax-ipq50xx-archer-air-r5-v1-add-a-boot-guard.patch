@@ -1,7 +1,7 @@
-From 8d89662f865528d4e3299987faa2d49d8cd85be5 Mon Sep 17 00:00:00 2001
+From 4deaece749eca6a25a7712ec66bab0e2f32a9bd2 Mon Sep 17 00:00:00 2001
 From: Kerem Aslan <65618569+Kerem-Aslan@users.noreply.github.com>
 Date: Wed, 2 Dec 2026 12:10:50 +0300
-Subject: [PATCH 2/2] qualcommax: ipq50xx: archer-air-r5-v1: add a boot guard
+Subject: [PATCH] qualcommax: ipq50xx: archer-air-r5-v1: add a boot guard
 
 TP-Link's U-Boot falls back to the other rootfs slot only when an image
 fails to load; a kernel that boots and then hangs or loses its network is

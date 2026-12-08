@@ -192,7 +192,7 @@ It is the Archer AX55 v1 / AX5x-256M design with two jacks.
 |---|---|
 | `GUIDE.md` | which image for which situation, limits, setup and optional settings |
 | `patches/openwrt-main/` | 5 commits for OpenWrt main (base commit in `BASE`) |
-| `patches/openwrt-nss-edma/` | 2 commits for kuncy7/openwrt-nss-edma, also sent as [PR #99](https://github.com/kuncy7/openwrt-nss-edma/pull/99) |
+| `patches/openwrt-nss-edma/` | boot guard commit for kuncy7/openwrt-nss-edma (the device support itself was merged there via [PR #99](https://github.com/kuncy7/openwrt-nss-edma/pull/99)) |
 | `port/clean/`, `port/nss/` | DTS, boot guard, AP first-boot defaults (`90-r5-ap-mode`), low-memory sysctls |
 | `port/zapret/`, `port/ap-doh/` | OpenWrt packages `zapret-ap` and `ap-doh`, and the rtl8365mb `bridge_offload` kernel patch |
 | `configs/` | package selection per image (`common-ap`, `common-router`, `nss`, `nss-router`, `zapret`), used by CI |

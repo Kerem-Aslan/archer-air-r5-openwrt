@@ -135,6 +135,11 @@ jobs:
             if [[ "$p" == *QCOM_CPR4* ]] && grep -q QCOM_CPR4 target/linux/qualcommax/ipq50xx/config-default; then
               echo "skip $(basename "$p") (upstream has it)"; continue
             fi
+            # patch merged upstream (same subject in the history): skip it
+            subj=$(sed -n 's/^Subject: \[PATCH[^]]*\] //p' "$p" | head -1)
+            if [[ -n "$subj" ]] && git log --format=%s | grep -xF -- "$subj" >/dev/null; then
+              echo "skip $(basename "$p") (merged upstream)"; continue
+            fi
             git am -3 "$p" || { echo "::error::$(basename "$p") no longer applies to ${{ steps.src.outputs.upstream }}"; git am --show-current-patch=diff | head -50; exit 1; }
           done
           if [[ "$ROLE" == zapret ]]; then
@@ -288,6 +293,9 @@ jobs:
       NSS_SHA: ${{ needs.prepare.outputs.nss }}
     steps:
       - name: Collect images
+        run: mkdir -p dist   # exists even if no image was built, so the next step can say so
+
+      - name: Download images
         uses: actions/download-artifact@v8
         with:
           pattern: img-*
