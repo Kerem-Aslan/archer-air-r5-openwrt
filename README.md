@@ -157,6 +157,8 @@ It is the Archer AX55 v1 / AX5x-256M design with two jacks.
   (DHCP from your router) or a neighbour on the network (a client talking to
   it). After 3 unfinished boots in a row, the 4th switches to the other slot.
   So: power-cycle 4 times, ~1 minute apart.
+  If the U-Boot environment has a bad CRC (seen on some TP-Link units, not on
+  the tested R5) the guard does nothing; `logread | grep r5-bootok` says so.
 - **Failsafe:** press Reset repeatedly from ~5 s to ~20 s after power-on; the
   LED blinks red fast; SSH to 192.168.1.1 on the `lan` jack (PC
   192.168.1.10/24). *Not yet confirmed on hardware:* in an early build the

@@ -7,6 +7,8 @@
 # still counts as good as soon as a client is attached. A firmware that
 # boots but loses its network keeps the counter, so 4 power cycles bring
 # back the other slot.
+# An environment with a bad CRC, or one that cannot be read, is left alone
+# (the preinit hook explains why).
 
 START=99
 
@@ -28,6 +30,10 @@ boot() {
 				why="neighbour on the network"
 			else
 				continue
+			fi
+			if ! err=$(fw_printenv 2>&1 >/dev/null) || [ -n "$err" ]; then
+				logger -t r5-bootok "U-Boot environment not usable, guard inactive: $err"
+				exit 0
 			fi
 			[ "$(fw_printenv -n r5_bootcount 2>/dev/null)" = "0" ] || \
 				fw_setenv r5_bootcount 0

@@ -1,4 +1,4 @@
-From 4deaece749eca6a25a7712ec66bab0e2f32a9bd2 Mon Sep 17 00:00:00 2001
+From 88eca0786b5e3cb93d6adc6705ac6c70250a119a Mon Sep 17 00:00:00 2001
 From: Kerem Aslan <65618569+Kerem-Aslan@users.noreply.github.com>
 Date: Wed, 2 Dec 2026 12:10:50 +0300
 Subject: [PATCH] qualcommax: ipq50xx: archer-air-r5-v1: add a boot guard
@@ -18,20 +18,24 @@ slot, so power-cycling four times brings back the previous firmware. The
 same hook waits for the DSA lan port before preinit sets up the failsafe
 network.
 
+Neither script writes to an environment that has a bad CRC or cannot be
+read: fw_setenv would replace it with the uboot-envtools defaults, whose
+bootcmd this U-Boot does not have.
+
 Signed-off-by: Kerem Aslan <65618569+Kerem-Aslan@users.noreply.github.com>
 ---
- .../ipq50xx/base-files/etc/init.d/r5-bootok   | 39 ++++++++++++
- .../lib/preinit/05_tplink_r5_boot_guard       | 62 +++++++++++++++++++
- 2 files changed, 101 insertions(+)
+ .../ipq50xx/base-files/etc/init.d/r5-bootok   | 45 +++++++++++
+ .../lib/preinit/05_tplink_r5_boot_guard       | 74 +++++++++++++++++++
+ 2 files changed, 119 insertions(+)
  create mode 100755 target/linux/qualcommax/ipq50xx/base-files/etc/init.d/r5-bootok
  create mode 100644 target/linux/qualcommax/ipq50xx/base-files/lib/preinit/05_tplink_r5_boot_guard
 
 diff --git a/target/linux/qualcommax/ipq50xx/base-files/etc/init.d/r5-bootok b/target/linux/qualcommax/ipq50xx/base-files/etc/init.d/r5-bootok
 new file mode 100755
-index 0000000000..68a9dde504
+index 0000000000..f157bfda80
 --- /dev/null
 +++ b/target/linux/qualcommax/ipq50xx/base-files/etc/init.d/r5-bootok
-@@ -0,0 +1,39 @@
+@@ -0,0 +1,45 @@
 +#!/bin/sh /etc/rc.common
 +# TP-Link Archer Air R5 v1: mark this boot as good (see
 +# /lib/preinit/05_tplink_r5_boot_guard) once the box is on a working network:
@@ -41,6 +45,8 @@ index 0000000000..68a9dde504
 +# still counts as good as soon as a client is attached. A firmware that
 +# boots but loses its network keeps the counter, so 4 power cycles bring
 +# back the other slot.
++# An environment with a bad CRC, or one that cannot be read, is left alone
++# (the preinit hook explains why).
 +
 +START=99
 +
@@ -63,6 +69,10 @@ index 0000000000..68a9dde504
 +			else
 +				continue
 +			fi
++			if ! err=$(fw_printenv 2>&1 >/dev/null) || [ -n "$err" ]; then
++				logger -t r5-bootok "U-Boot environment not usable, guard inactive: $err"
++				exit 0
++			fi
 +			[ "$(fw_printenv -n r5_bootcount 2>/dev/null)" = "0" ] || \
 +				fw_setenv r5_bootcount 0
 +			logger -t r5-bootok "boot marked good after $((i * 10)) s ($why)"
@@ -73,19 +83,25 @@ index 0000000000..68a9dde504
 +}
 diff --git a/target/linux/qualcommax/ipq50xx/base-files/lib/preinit/05_tplink_r5_boot_guard b/target/linux/qualcommax/ipq50xx/base-files/lib/preinit/05_tplink_r5_boot_guard
 new file mode 100644
-index 0000000000..24066d5981
+index 0000000000..f1ec765aed
 --- /dev/null
 +++ b/target/linux/qualcommax/ipq50xx/base-files/lib/preinit/05_tplink_r5_boot_guard
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,74 @@
 +# TP-Link Archer Air R5 v1: no-UART safety net.
 +#
 +# 1. Boot guard: TP-Link's U-Boot only falls back to the other rootfs slot
 +#    when an image fails to *load*; a kernel that boots and then hangs is
 +#    never detected. Count unfinished boots in the U-Boot environment
-+#    (r5_bootcount, reset by /etc/init.d/r5-bootok once the system has been
-+#    up for 90 s). After 3 unfinished boots in a row, switch tp_boot_idx to
-+#    the other slot and reboot. => power-cycling the device 4 times brings
-+#    back the previously installed firmware.
++#    (r5_bootcount, reset by /etc/init.d/r5-bootok once the box is on a
++#    working network, 60 s after init at the earliest). After 3 unfinished
++#    boots in a row, switch tp_boot_idx to the other slot and reboot.
++#    => power-cycling the device 4 times brings back the previously
++#    installed firmware.
++#    Some TP-Link units ship with an environment whose CRC is bad. fw_setenv
++#    would replace it with the uboot-envtools defaults, whose bootcmd this
++#    U-Boot does not have, and the board would stop at the U-Boot prompt. So
++#    nothing is written unless the environment reads back without a warning;
++#    the guard is inactive on such a unit.
 +# 2. Failsafe: wait for the DSA "lan" port before preinit configures the
 +#    failsafe network on it.
 +
@@ -95,12 +111,18 @@ index 0000000000..24066d5981
 +	*) return 0 ;;
 +	esac
 +
-+	local mtd cfg=/tmp/r5_fw_env.config cnt idx
++	local mtd cfg=/tmp/r5_fw_env.config cnt idx err
 +
 +	mtd=$(grep '"0:APPSBLENV"' /proc/mtd | cut -d: -f1)
 +	[ -n "$mtd" ] && [ -c "/dev/$mtd" ] || return 0
 +	echo "/dev/$mtd 0x0 0x40000 0x20000" > $cfg
 +	mkdir -p /var/lock
++
++	# fw_printenv exits with 0 on a bad CRC, only stderr tells
++	if ! err=$(fw_printenv -c $cfg 2>&1 >/dev/null) || [ -n "$err" ]; then
++		echo "r5-boot-guard: U-Boot environment not usable, guard inactive: $err" > /dev/kmsg
++		return 0
++	fi
 +
 +	cnt=$(fw_printenv -c $cfg -n r5_bootcount 2>/dev/null)
 +	case "$cnt" in

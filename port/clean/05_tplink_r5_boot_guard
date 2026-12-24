@@ -3,10 +3,16 @@
 # 1. Boot guard: TP-Link's U-Boot only falls back to the other rootfs slot
 #    when an image fails to *load*; a kernel that boots and then hangs is
 #    never detected. Count unfinished boots in the U-Boot environment
-#    (r5_bootcount, reset by /etc/init.d/r5-bootok once the system has been
-#    up for 90 s). After 3 unfinished boots in a row, switch tp_boot_idx to
-#    the other slot and reboot. => power-cycling the device 4 times brings
-#    back the previously installed firmware.
+#    (r5_bootcount, reset by /etc/init.d/r5-bootok once the box is on a
+#    working network, 60 s after init at the earliest). After 3 unfinished
+#    boots in a row, switch tp_boot_idx to the other slot and reboot.
+#    => power-cycling the device 4 times brings back the previously
+#    installed firmware.
+#    Some TP-Link units ship with an environment whose CRC is bad. fw_setenv
+#    would replace it with the uboot-envtools defaults, whose bootcmd this
+#    U-Boot does not have, and the board would stop at the U-Boot prompt. So
+#    nothing is written unless the environment reads back without a warning;
+#    the guard is inactive on such a unit.
 # 2. Failsafe: wait for the DSA "lan" port before preinit configures the
 #    failsafe network on it.
 
@@ -16,12 +22,18 @@ r5_boot_guard() {
 	*) return 0 ;;
 	esac
 
-	local mtd cfg=/tmp/r5_fw_env.config cnt idx
+	local mtd cfg=/tmp/r5_fw_env.config cnt idx err
 
 	mtd=$(grep '"0:APPSBLENV"' /proc/mtd | cut -d: -f1)
 	[ -n "$mtd" ] && [ -c "/dev/$mtd" ] || return 0
 	echo "/dev/$mtd 0x0 0x40000 0x20000" > $cfg
 	mkdir -p /var/lock
+
+	# fw_printenv exits with 0 on a bad CRC, only stderr tells
+	if ! err=$(fw_printenv -c $cfg 2>&1 >/dev/null) || [ -n "$err" ]; then
+		echo "r5-boot-guard: U-Boot environment not usable, guard inactive: $err" > /dev/kmsg
+		return 0
+	fi
 
 	cnt=$(fw_printenv -c $cfg -n r5_bootcount 2>/dev/null)
 	case "$cnt" in
