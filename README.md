@@ -38,6 +38,10 @@ Memory (256 MiB, 170 MB usable; measured 2026-12-02 on the release images,
 | `nss-zapret`, zapret and DoH on | 27 MB | 21 MB | no |
 | `nss-router` | not measured | | |
 
+These figures are from before the images set `vm.min_free_kbytes=8192`
+(OpenWrt: 16384). With it about 12 MB more counts as available; the actual
+memory use is the same.
+
 Wi-Fi is **off** on first boot in all images, as on every OpenWrt image.
 Included everywhere: LuCI (also https), zram-swap, usteer, WireGuard (kmod,
 tools, LuCI), iperf3, ethtool, ip-full, tcpdump-mini, htop, perf.
@@ -183,8 +187,9 @@ It is the Archer AX55 v1 / AX5x-256M design with two jacks.
 - Speed tests could exhaust RAM with kernel network buffers; the OOM killer
   then took `hostapd` and `netifd` (Wi-Fi drops, network restart). zram does
   not help (it only compresses user memory). The images set
-  `vm.watermark_boost_factor=0` and, on AP images, `pfifo_fast` instead of
-  `fq_codel` and a 2048-packet backlog (`/etc/sysctl.d/95-r5-lowmem.conf`).
+  `vm.watermark_boost_factor=0`, `vm.min_free_kbytes=8192` and, on AP images,
+  `pfifo_fast` instead of `fq_codel` and a 2048-packet backlog
+  (`/etc/sysctl.d/95-r5-lowmem.conf`).
 - Leave bridge STP off on the AP: with STP every Wi-Fi restart blocks that
   port for 16 s.
 

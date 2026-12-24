@@ -34,3 +34,4 @@ NUL
 /scripts/netspeed.sh
 /scripts/02-switch-mirror.sh
 /scripts/watch-build7.sh
+/speedtest/
