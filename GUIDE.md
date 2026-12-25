@@ -9,41 +9,44 @@ the [README](README.md) has the hardware details, install and recovery steps.
 
 ```mermaid
 flowchart TD
-    Q1{"Should the R5 be your router?<br/>(modem in bridge mode, R5 does<br/>PPPoE / DHCP / firewall)"}
-    Q1 -- yes --> R["Router image<br/><b>nss-router</b><br/>(not tested on hardware)"]
-    Q1 -- "no, it sits behind<br/>my modem/router" --> Q2{"Does your ISP block sites?<br/>(DNS answers point to a block page,<br/>or HTTPS connections get reset)"}
-    Q2 -- no --> A["AP image<br/><b>nss-ap</b>"]
-    Q2 -- yes --> Z["AP + zapret + DoH<br/><b>nss-zapret</b>"]
+    Q1{"Do you want a DPI bypass (blocked sites),<br/>DNS over HTTPS, ad blocking or graphs?"}
+    Q1 -- no --> R["<b>nss-router</b>"]
+    Q1 -- yes --> P["<b>nss-router-plus</b>"]
+    R --> Q2{"Is there already a router<br/>in your network?"}
+    P --> Q2
+    Q2 -- "no, the R5 is the router" --> M["done: router mode"]
+    Q2 -- "yes, the R5 sits behind it" --> A["<b>r5-mode ap</b><br/>(section 3)"]
 ```
 
-| Your situation | Image | Notes |
+| Your situation | Image | Mode |
 |---|---|---|
-| Extend Wi-Fi / add a jack behind an existing modem or router | `nss-ap` | Tested. Your modem keeps doing DHCP, DNS and the firewall. |
-| Same, and your ISP blocks sites by DNS or by DPI (TLS SNI) | `nss-zapret` | Tested. zapret and DoH are installed but **off**, nothing preset: you pick the strategy and the DNS provider (section 3). Then every client of the R5 gets them without installing anything. |
-| The R5 is your only router (fibre/DSL modem in bridge mode, PPPoE or DHCP WAN) | `nss-router` | **Not tested on hardware yet.** NSS also offloads PPPoE. |
+| The R5 is your router (modem in bridge mode, DHCP or PPPoE) | `nss-router` | router (default) |
+| Extend Wi-Fi / add a jack behind an existing modem or router | `nss-router` | `r5-mode ap` |
+| Either of them, and your ISP blocks sites by DNS or DPI (TLS SNI), or you want DoH, ad blocking or graphs | `nss-router-plus` | either |
 
-All images use the NSS base (hardware offload, ~930 Mbit/s on 5 GHz). A plain
+With everything off, `nss-router-plus` behaves like `nss-router`.
+
+Both images use the NSS base (hardware offload, ~920 Mbit/s on 5 GHz). A plain
 OpenWrt (non-NSS) port exists in `patches/openwrt-main/` for upstream work, but
 no images are published for it: it is slower (~360-400 Mbit/s, CPU at 100 %),
 and flashing it over an NSS image with *Keep settings* left the wired side
 without network.
 
-Every release carries all images. Each image is two files:
+Every release carries both images. Each image is two files:
 
 - `openwrt-r5-<image>-factory.bin`: the first install, from the TP-Link web UI.
 - `openwrt-r5-<image>-sysupgrade.bin`: every later update, from OpenWrt
   (*System -> Backup / Flash Firmware*).
 
-Example: for the AP image, `openwrt-r5-nss-ap-factory.bin` first, later
-`openwrt-r5-nss-ap-sysupgrade.bin`.
+Example: `openwrt-r5-nss-router-factory.bin` first, later
+`openwrt-r5-nss-router-sysupgrade.bin`.
 
 ## 2. Limits
 
-### All images
+### Both images
 
-- **256 MiB RAM.** `nss-zapret` with zapret and DoH on has about 60 MB
-  available after boot and 53 MB at the lowest during speed tests (measured; see
-  the README). Don't plan on AdGuard Home, Pi-hole, Docker or other large
+- **256 MiB RAM.** `nss-router-plus` with everything on has 41 MB (router) or
+  51 MB (access point) available at the lowest during speed tests (measured). Don't plan on AdGuard Home, Pi-hole, Docker or other large
   services. Small packages are fine.
 - **No `kmod-*` packages from the OpenWrt feeds.** The kernel is a custom
   build. Userspace packages (`apk add …` / LuCI *Software*) work. WireGuard and
@@ -53,10 +56,22 @@ Example: for the AP image, `openwrt-r5-nss-ap-factory.bin` first, later
   published. Hand-built releases say "tested" in their title.
 - **Install from the stock firmware with `factory.bin` only.** The TP-Link
   recovery page (U-Boot) accepts only official TP-Link files.
-- **Switching between AP and router images: don't keep settings**
-  (`sysupgrade -n`). The two configurations don't mix.
+- **With NSS, leave *Software flow offloading* off.** It disables the NSS
+  acceleration.
+- **512 accelerated connections per IP version** (the NSS profile for 256 MB
+  boards). Connections beyond that go through the CPU.
 
-### AP images
+### Router mode
+
+- **Not tested: PPPoE, a VLAN tag on the WAN, port forwarding from the
+  internet, dynamic DNS and Wake-on-LAN.** The rest ran on the author's R5
+  behind a modem.
+- **If your modem also uses `192.168.1.0/24`,** change the R5's LAN address
+  (*Network -> Interfaces -> lan*).
+- **SQM only with the script `nss-edma.qos`.** The others (`piece_of_cake.qos`
+  and so on) shape in the kernel, which accelerated traffic bypasses.
+
+### Access point mode
 
 - **No DHCP server and no firewall on the R5.** Your main router provides both.
   The R5 gets its own address from your router by DHCP, under the hostname
@@ -66,66 +81,53 @@ Example: for the AP image, `openwrt-r5-nss-ap-factory.bin` first, later
   R5 (`aa:bb:cc:dd:ee:ff  my-laptop`).
 - **Both jacks are equal:** either one can go to your router.
 
-### AP + zapret + DoH
+### Router-plus
 
-- **Only traffic that passes through the R5 is bypassed.** That means devices on
-  the R5's Wi-Fi or on its free jack. Devices connected straight to your modem
-  are not covered. Section 4 lists what you can do for them.
+- **Only traffic that passes through the R5 is covered.** In access point mode
+  that means devices on the R5's Wi-Fi or on its free jack, not devices
+  connected straight to your modem. Section 4 lists what you can do for them.
 - **Nothing is preset.** zapret needs a strategy for your ISP (found with
-  `blockcheck`), and DoH needs a provider. Until you set them up, the image
-  works like the plain AP image (section 3).
+  `blockcheck`), and DoH needs a provider (section 3).
 - **Clients with their own encrypted DNS skip the R5's DNS.** That covers
   Android *Private DNS*, iOS profiles, and browser *Secure DNS* set to a fixed
   provider. They still get zapret, just not the R5's DoH. That is fine as long
   as their own DNS is not the ISP's.
 - **With one DoH provider there is no fallback.** If it is down, R5 clients lose
   DNS. Add a second one (section 3).
-- **`wired 1` (default) stops the switch from bridging the two jacks itself.**
-  Wired traffic then passes the CPU, where NSS still accelerates it (measured
-  ~650 Mbit/s at ~5 % CPU). Set `wired 0` if you only need the bypass on Wi-Fi.
-- **Memory:** the figures above are for this image, with no out-of-memory
-  events. Don't add large services.
-
-### Router images
-
-- **Not tested on hardware.** Keep the official TP-Link firmware at hand and
-  read *Recovery* in the README first.
-- **If your modem also uses `192.168.1.0/24`,** change the R5's LAN address
-  before you connect it.
-- **With NSS, leave *Software flow offloading* off.** It disables the NSS
-  acceleration.
-- **512 accelerated connections per IP version** (the NSS profile for 256 MB
-  boards). Connections beyond that go through the CPU.
-- **SQM only with the script `nss-edma.qos`.** The others (`piece_of_cake.qos`
-  and so on) shape in the kernel, which accelerated traffic bypasses.
+- **`wired 1` (access point only, default) stops the switch from bridging the
+  two jacks itself.** Wired traffic then passes the CPU, where NSS still
+  accelerates it. Set `wired 0` if you only need the bypass on Wi-Fi.
 
 ## 3. Setup
 
-### AP (also the base for AP + zapret + DoH)
+### Router
 
 1. Install `…-factory.bin` from the TP-Link UI
    (*Advanced -> System -> Firmware Update*) and wait ~3 minutes.
-2. Connect either jack of the R5 to your router. Find `ArcherAirR5` in your
-   router's client list and open that address in a browser.
+2. Put your modem into bridge mode. Connect the modem to the **WAN** jack and
+   your PC to the **LAN** jack, and open `https://192.168.1.1`.
 3. *System -> Administration*: set a root password.
-4. *Network -> Wireless*: set country, SSID and key on both radios, then enable them.
-5. In your router, **reserve the R5's address** (static DHCP lease). You need
-   this if other devices will use the R5 as their DNS server (section 4).
-
-### Router
-
-Nobody has run this image on an R5 yet. The menus below are those of the
-packages in the image; reports are welcome.
-
-1. Put your modem into bridge mode. Install `…-factory.bin` as above, then
-   connect the modem to the **WAN** jack and your PC to the **LAN** jack, and
-   open `https://192.168.1.1`.
-2. *System -> Administration*: set a root password.
-3. *Network -> Interfaces -> wan -> Edit*. DHCP is the default. For PPPoE,
+4. *Network -> Interfaces -> wan -> Edit*. DHCP is the default. For PPPoE,
    switch the protocol to *PPPoE* and enter the user name and password from
    your ISP. If the ISP needs a VLAN tag and the modem does not add it, set the
    device to `wan.<tag>`, for example `wan.35`.
-4. *Network -> Wireless*: set country, SSID and key on both radios, then enable them.
+5. *Network -> Wireless*: set country, SSID and key on both radios, then enable them.
+
+### Access point
+
+1. Install as above, connect your PC to the **LAN** jack and leave the WAN jack
+   empty for now. Open `https://192.168.1.1`, set a root password and the Wi-Fi
+   (*Network -> Wireless*).
+2. `ssh root@192.168.1.1`, then `r5-mode ap` and `reboot`.
+3. Connect either jack of the R5 to your router. Find `ArcherAirR5` in your
+   router's client list and open that address in a browser.
+4. In your router, **reserve the R5's address** (static DHCP lease). You need
+   this if other devices will use the R5 as their DNS server (section 4).
+
+`r5-mode` alone shows the mode, `r5-mode router` goes back. Each mode keeps its
+own network settings, and an update keeps the mode.
+
+### Router extras
 
 Everything below is installed but off:
 
@@ -154,6 +156,9 @@ UPnP and dynamic DNS need a public IPv4 address on the R5. If the address on
 `wan` starts with `100.64`-`100.127`, your ISP uses CGNAT and neither makes you
 reachable over IPv4.
 
+SQM at 200/20 Mbit/s on the R5 gave 189/13 Mbit/s, and the latency during a
+download fell from 13.5 to 7.6 ms.
+
 ### Turn on zapret
 
 1. Find a strategy that works with your ISP (takes a few minutes):
@@ -175,7 +180,8 @@ reachable over IPv4.
    uci add_list zapret-ap.main.opt="--filter-tcp=443 <HOSTLIST> $S"
    uci set zapret-ap.main.enabled=1
    uci commit zapret-ap
-   reboot          # once, so that wired clients are covered too (wired '1')
+   /etc/init.d/zapret-ap restart
+   # access point: reboot once instead, so that wired clients are covered too (wired '1')
    ```
 
    Later strategy changes only need `/etc/init.d/zapret-ap restart`.
@@ -186,7 +192,7 @@ reachable over IPv4.
   fails, and a reload works.
 - `'all'`: every connection gets the strategy, so blocked sites open on the
   first try. Sites that break go into `/etc/zapret-ap/hosts-exclude.txt`.
-- `option wired '0'`: Wi-Fi clients only, and the switch keeps forwarding
+- `option wired '0'` (access point): Wi-Fi clients only, and the switch keeps forwarding
   between the two jacks by itself.
 
 ### Turn on DoH
@@ -231,8 +237,8 @@ reachable over IPv4.
 A DNS cache sits in front of the providers (`option cache '1'` in
 `/etc/config/ap-doh`): a name that any client has asked for before is answered
 from the R5, in about 4 ms instead of 56 ms in our test. It is a separate
-`dnsmasq` for DNS only. The regular `dnsmasq` service, which is also a DHCP
-server, stays off; don't turn it on behind another router.
+`dnsmasq` for DNS only. In router mode, names of your own devices (`my-pc.lan`)
+still come from the regular `dnsmasq`.
 
 ### Block ads and trackers
 
@@ -266,7 +272,7 @@ From an SSH session (`ssh root@<R5 address>`):
 
 ```sh
 /etc/init.d/zapret-ap status                       # running
-nft list tables                                    # bridge zapret_ap, bridge ap_doh, inet ap_doh
+nft list tables                                    # zapret_ap (inet: router, bridge: access point), bridge and inet ap_doh
 /etc/init.d/ap-doh-cache status                    # running
 cat /proc/sys/net/ecm/ecm_classifier_default/accel_delay_pkts   # 12
 nslookup -port=5053 example.com 127.0.0.1          # answer from the DoH proxy
@@ -275,7 +281,7 @@ logread -e zapret-ap -e ap-doh                     # what they did, and why not
 
 Then open a blocked site on a phone that is connected to the R5's Wi-Fi.
 
-## 4. Devices that are not connected to the R5
+## 4. Access point: devices that are not connected to the R5
 
 You have two options. The first is the easiest:
 
@@ -301,12 +307,14 @@ You have two options. The first is the easiest:
 | What | How | Cost |
 |---|---|---|
 | Band steering (move clients from 2.4 to 5 GHz without dropping them) | On each `wifi-iface` in `/etc/config/wireless`: `option ieee80211k '1'` and `option bss_transition '1'`, then `wifi reload`. usteer is preinstalled. | None. Needs the full hostapd (`wpad-mbedtls`), which every image ships. With `wpad-basic` the interface would not come up. |
-| Graphs of memory, CPU, traffic, Wi-Fi signal and temperature | `uci set luci_statistics.collectd.autostart=1; uci commit luci_statistics; for s in luci_statistics collectd; do /etc/init.d/$s enable; done; /etc/init.d/luci_statistics start`, then *Statistics* in LuCI. *Statistics -> Setup* chooses what is recorded. For traffic, pick `lan` and `wan`: accelerated traffic does not show up on `br-lan`. | 3.5 MB (measured with Wi-Fi and temperature on). The history is in RAM and starts over after a reboot. |
-| Bridge STP | Leave it off on the AP (*Network -> Interfaces -> Devices -> br-lan*) | With STP on, every Wi-Fi restart blocks the port for 16 s. |
+| Graphs (router-plus) of memory, CPU, traffic, Wi-Fi signal and temperature | `uci set luci_statistics.collectd.autostart=1; uci commit luci_statistics; for s in luci_statistics collectd; do /etc/init.d/$s enable; done; /etc/init.d/luci_statistics start`, then *Statistics* in LuCI. *Statistics -> Setup* chooses what is recorded. For traffic, pick `lan` and `wan`: accelerated traffic does not show up on `br-lan`. | 3.5 MB (measured with Wi-Fi and temperature on). The history is in RAM and starts over after a reboot. |
+| Bridge STP | Leave it off on an access point; `r5-mode ap` does that (*Network -> Interfaces -> Devices -> br-lan*) | With STP on, every Wi-Fi restart blocks the port for 16 s. |
 
 ## 6. Updating
 
-- Use `openwrt-r5-<image>-sysupgrade.bin` **of the same image** (e.g. `nss-zapret` -> `nss-zapret`), with *Keep settings* on.
+- Use `openwrt-r5-<image>-sysupgrade.bin` with *Keep settings* on. You can switch
+  between `nss-router` and `nss-router-plus` this way too.
+- From the former `nss-ap` and `nss-zapret`: the same, the R5 stays an access point.
   `/etc/config/*` is kept, so your Wi-Fi, zapret and DoH settings survive.
 - Files you added outside `/etc/config` survive only if they are listed in
   `/etc/sysupgrade.conf`.

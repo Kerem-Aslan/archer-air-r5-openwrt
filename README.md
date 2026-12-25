@@ -2,10 +2,11 @@
 
 OpenWrt port for the **TP-Link Archer Air R5 v1 (EU)** (IPQ5018, QCN6122,
 RTL8367S, 256 MiB RAM, 128 MiB SPI-NAND). It installs **from the stock web
-UI, without opening the case or UART**. Images for use as an **access point**
-(tested) and as a **router** (not yet tested on hardware).
+UI, without opening the case or UART**. The images work as a **router** and,
+after one command, as an **access point** behind another router. Both were
+tested on the author's unit; PPPoE was not.
 
-> **Status: experimental.** It runs on the author's unit as an access point.
+> **Status: experimental.** The author's unit runs as an access point.
 > Read *Recovery* before you flash, and keep the official TP-Link firmware
 > file at hand.
 
@@ -14,54 +15,52 @@ UI, without opening the case or UART**. Images for use as an **access point**
 
 ## Downloads (Releases)
 
-Every release carries three images, all on the NSS base:
+Every release carries two images, both on the NSS base:
 [kuncy7/openwrt-nss-edma](https://github.com/kuncy7/openwrt-nss-edma)
-`c3po-tag-8021q` + `patches/openwrt-nss-edma/`. 5 GHz through the AP reaches
-**~930 Mbit/s** at ~10 % CPU (phone speedtest on a 1000/50 Mbit/s line, HE160;
-stock firmware: ~1 Gbit/s).
+`c3po-tag-8021q` + `patches/openwrt-nss-edma/`.
 
-| Image | Network on first boot | Not included |
-|---|---|---|
-| **`nss-ap`** (tested) | both jacks bridged, address from your main router by DHCP (hostname `ArcherAirR5`), fallback `192.168.10.1/24` | firewall, DHCP/DNS server, odhcpd, PPP |
-| **`nss-zapret`** (tested) | as `nss-ap`, plus zapret (DPI bypass) and DNS over HTTPS for every client, **installed but off** until you set them up, see [below](#ap--zapret--doh) | firewall, DHCP/DNS server, odhcpd, PPP |
-| **`nss-router`** (**not tested on hardware**) | OpenWrt defaults: WAN jack = `wan` (DHCP; PPPoE available), LAN jack + Wi-Fi = `192.168.1.1` with DHCP server, firewall4, PPPoE offload | - |
+| Image | Content |
+|---|---|
+| **`nss-router`** | OpenWrt defaults: WAN jack = `wan` (DHCP; PPPoE available), LAN jack + Wi-Fi = `192.168.1.1` with DHCP server and firewall. Plus SQM for the NSS, UPnP, dynamic DNS and Wake-on-LAN, off until configured. |
+| **`nss-router-plus`** | the same, plus zapret (DPI bypass), DNS over HTTPS, a DNS cache, ad blocking and graphs, **installed but off** until you set them up, see [below](#router-plus) |
 
 Files: `openwrt-r5-<image>-factory.bin` for the first install from the stock
 web UI, `openwrt-r5-<image>-sysupgrade.bin` for updates.
 
-Memory (256 MiB, 170 MB usable; measured 2026-12-02 on the release images,
-4 Wi-Fi networks up, wired load through the R5):
+**Access point:** `r5-mode ap`, then `reboot`. Both jacks and the Wi-Fi are then
+one bridge, the address comes from your main router by DHCP (hostname
+`ArcherAirR5`, fallback `192.168.10.1/24`), and the DHCP server and the firewall
+are off. `r5-mode router` goes back.
 
-| Image | Available, idle | Lowest under load | Out of memory |
-|---|---|---|---|
-| `nss-ap` | 32 MB | 30 MB | no |
-| `nss-zapret`, zapret and DoH on | 27 MB | 21 MB | no |
-| `nss-router` | not measured | | |
+**Coming from `nss-ap` or `nss-zapret`:** those images are gone. Update with
+`nss-router` or `nss-router-plus` and keep the settings: the R5 stays an access
+point.
 
-These figures are from before two changes that leave more room: ath11k's NSS
-profile for 256 MB boards (`CONFIG_ATH11K_NSS_MEM_PROFILE_256M`, about 15 MB
-more free RAM) and `vm.min_free_kbytes=8192` (OpenWrt: 16384; about 12 MB more
-counts as available, the use is the same). With both, `nss-zapret` with zapret
-and DoH on had 60 MB available after boot and 53 MB at the lowest during speed
-tests on 5 GHz (160 MHz, 2026-12-25). The same image without the profile went
-down to 26 MB. The download speed was the same, about 900 Mbit/s. `nss-ap` had
-73 MB available when idle (page cache dropped) and 71 MB at the lowest during a
-wired speed test.
+Measured on the R5 with `nss-router-plus`, zapret, DoH, ad blocking (104,000
+domains) and graphs on, 1000/50 Mbit/s line, 2026-12-25:
 
-Wi-Fi is **off** on first boot in all images, as on every OpenWrt image.
-Included everywhere: LuCI (also https), zram-swap, usteer, WireGuard (kmod,
-tools, LuCI), `kmod-tun` (for VPN packages such as tailscale), iperf3,
-ethtool, ip-full, tcpdump-mini, htop, statistics graphs (off, see
-[GUIDE.md](GUIDE.md#5-optional-settings)). 802.11s mesh is offloaded to the NSS
-(open or SAE; not tested on the R5). The R5 has no USB port, so the USB and
-ext4 drivers of the target are left out.
+| | Download | Lowest available RAM |
+|---|---|---|
+| Router, wired | 894-943 Mbit/s, CPU 1-12 % | 41 MB |
+| Router, 5 GHz (160 MHz) | 921-924 Mbit/s | not measured |
+| Access point, wired | 907 Mbit/s | 51 MB |
 
-`nss-router` adds SQM for the NSS (LuCI: *Network -> SQM QoS*, interface `wan`,
-script `nss-edma.qos`; the stock scripts shape in the kernel, which accelerated
-traffic bypasses), UPnP, dynamic DNS and Wake-on-LAN. All are off until you
-configure them, and none has been tried on the R5.
+`nss-router` is the same build without the plus packages; it was not run
+separately. The R5 got its WAN address by DHCP from a modem in router mode. Not tested:
+PPPoE, VLAN tags on the WAN, port forwarding from the internet, dynamic DNS,
+Wake-on-LAN, 802.11s mesh. UPnP answered, but opens no ports without a public
+WAN address.
 
-All images use the full hostapd (`wpad-mbedtls`), so 802.11k/v work: for
+Wi-Fi is **off** on first boot, as on every OpenWrt image. Included in both:
+LuCI (also https), zram-swap, usteer, WireGuard (kmod, tools, LuCI), `kmod-tun`
+(for VPN packages such as tailscale), iperf3, ethtool, ip-full, tcpdump-mini,
+htop, 802.11s mesh offload. The R5 has no USB port, so the USB and ext4 drivers
+of the target are left out.
+
+SQM: LuCI *Network -> SQM QoS*, interface `wan`, script `nss-edma.qos`. The
+stock scripts shape in the kernel, which accelerated traffic bypasses.
+
+Both images use the full hostapd (`wpad-mbedtls`), so 802.11k/v work: for
 usteer band steering set `option ieee80211k '1'` and `option bss_transition '1'`
 on the `wifi-iface` sections (wpad-basic would refuse `bss_transition` and the
 interface would not come up).
@@ -76,29 +75,25 @@ yourself (see *Build*) and install it without keeping settings.
 Router notes: if your modem also uses `192.168.1.0/24`, change the R5's LAN
 address first (*Network -> Interfaces -> lan*). With NSS, keep *Software flow
 offloading* off in the firewall settings (it disables the NSS acceleration).
-256 MiB is enough by estimate for the router (it adds ~3-6 MB to the AP
-figures above), but this is unmeasured.
-
-**Switching between AP and router images: flash without keeping settings**
-(`sysupgrade -n`, or untick *Keep settings*). The configurations don't mix.
 
 You can't install `kmod-*` packages from the OpenWrt feeds on these images:
 the kernel is a custom build. Userspace packages are fine.
 
-## AP + zapret + DoH
+## Router-plus
 
-An AP image for networks where the ISP blocks sites by DNS and by DPI (TLS SNI).
-Once set up, it works for every client of the access point, Wi-Fi and wired,
-without anything installed on the clients.
+For networks where the ISP blocks sites by DNS and by DPI (TLS SNI), or if you
+want DNS over HTTPS and ad blocking for every device. It works for every client
+of the R5, Wi-Fi and wired, as a router and as an access point, without
+anything installed on the clients.
 
-**Both parts are installed but off, with nothing preset:** the zapret strategy
-depends on your ISP, and the DoH provider is your choice. Until you turn them
-on, the image behaves like the plain AP image. Setup steps:
-[GUIDE.md](GUIDE.md#turn-on-zapret).
+**Everything is installed but off, with nothing preset:** the zapret strategy
+depends on your ISP, and the DoH provider and the block list are your choice.
+Setup steps: [GUIDE.md](GUIDE.md#turn-on-zapret).
 
 - **zapret** ([bol-van/zapret](https://github.com/bol-van/zapret), `nfqws`): the
   first packets of each connection to ports 80/443 (TCP) and 443 (UDP) go
-  through `nfqws` (nftables `bridge` table + `nf_conntrack_bridge`). With NSS,
+  through `nfqws` (router: behind the NAT on the WAN device; access point:
+  nftables `bridge` table + `nf_conntrack_bridge`). With NSS,
   ECM waits 12 packets before it offloads a flow, so `nfqws` sees the TLS
   ClientHello; after that the flow is accelerated as usual (~930 Mbit/s on
   Wi-Fi measured with zapret running).
@@ -109,7 +104,7 @@ on, the image behaves like the plain AP image. Setup steps:
     finds blocked by itself; the first visit of a new blocked site fails and a
     reload works. `all` applies it to every connection (exceptions go to
     `/etc/zapret-ap/hosts-exclude.txt`).
-  - `wired 1` (default, used once zapret is on): the switch stops bridging the
+  - `wired 1` (access point only; default, used once zapret is on): the switch stops bridging the
     two jacks by itself, so wired clients pass the CPU too (kernel patch
     `port/zapret/kernel/`, `rtl8365mb bridge_offload=0`). `0`: Wi-Fi only.
     Changing it needs a reboot.
@@ -118,23 +113,21 @@ on, the image behaves like the plain AP image. Setup steps:
   server they ask. No resolver is preset; which one is fastest depends on the
   ISP ([GUIDE.md](GUIDE.md#turn-on-doh)). Clients with their own encrypted DNS
   (Android Private DNS, browser DoH) keep using it. If the proxy is not
-  running, DNS goes to the main router as before. A DNS cache (a small
+  running, DNS works as before. A DNS cache (a small
   `dnsmasq`, DNS only) answers repeated names from the R5 and falls back to a
   second provider if you add one. It can also block ads and trackers with a
   list you choose ([GUIDE.md](GUIDE.md#block-ads-and-trackers)).
-
-Memory with both running: see *Downloads*. No out-of-memory events; all AP
-images carry `/etc/sysctl.d/95-r5-lowmem.conf`, see *Known issues*.
+- **Graphs:** `luci-app-statistics` ([GUIDE.md](GUIDE.md#5-optional-settings)).
 
 ## Automatic builds
 
-`.github/workflows/build.yml` builds the three NSS images every Monday (and on demand:
+`.github/workflows/build.yml` builds the two NSS images every Monday (and on demand:
 *Actions -> Build Archer Air R5 images -> Run workflow*) from the current
 kuncy7/openwrt-nss-edma branch, with `patches/openwrt-nss-edma/` and `configs/` from this
 repository, and publishes them together as **one** pre-release, tagged
 `r5-<date>-n<nss>-r<repo>`. Each image is a pair of assets: `openwrt-r5-<image>-factory.bin`
 (first install from the stock web UI) and `openwrt-r5-<image>-sysupgrade.bin` (updates), with
-`<image>` one of `nss-ap`, `nss-zapret`, `nss-router`. A run is skipped when nothing changed;
+`<image>` one of `nss-router`, `nss-router-plus`. A run is skipped when nothing changed;
 the newest 4 automatic releases are kept. Automatic builds are not tested on hardware before
 they are published; a release whose images were tested on the author's unit afterwards says
 so in its title and notes.
@@ -155,21 +148,19 @@ It is the Archer AX55 v1 / AX5x-256M design with two jacks.
 ## Install
 
 1. Stock firmware (tested on 1.2.2): *Advanced -> System -> Firmware Update*,
-   upload `openwrt-r5-<image>-factory.bin` (e.g. `openwrt-r5-nss-ap-factory.bin`; a local
+   upload `openwrt-r5-<image>-factory.bin` (e.g. `openwrt-r5-nss-router-factory.bin`; a local
    build names it `openwrt-qualcommax-ipq50xx-tplink_archer-air-r5-v1-squashfs-factory.bin`).
    The stock updater checks RSA only for its own "Cloud" images; this file
    uses the other, MD5-checked path (see `r5-analysis.md` §6).
-2. Wait ~3 minutes.
-   - **AP image:** plug the R5 into your main router (either jack). Find it in
-     the router's client list (`ArcherAirR5`) and open its address, or connect
-     a PC by cable, give it `192.168.10.2/24` and open http://192.168.10.1.
-   - **Router image:** modem/uplink on the WAN jack, PC on the LAN jack (gets
-     an address by DHCP), open http://192.168.1.1. Set up the WAN
-     (DHCP or PPPoE) under *Network -> Interfaces -> wan*.
+2. Wait ~3 minutes. Modem/uplink on the WAN jack, PC on the LAN jack (gets an
+   address by DHCP), open http://192.168.1.1. Set up the WAN (DHCP or PPPoE)
+   under *Network -> Interfaces -> wan*, or make the R5 an access point:
+   `ssh root@192.168.1.1`, `r5-mode ap`, `reboot`, and find `ArcherAirR5` in
+   your router's client list.
 3. Set a root password, then *Network -> Wireless*: enable the radios, set
    country, SSID and key.
 4. Later updates: *System -> Backup / Flash Firmware* with `…-sysupgrade.bin`
-   of the same role (settings are kept). It writes the other slot; the
+   (settings are kept). It writes the other slot; the
    running one stays as a fallback.
 
 ## Recovery (no UART)
@@ -198,16 +189,17 @@ It is the Archer AX55 v1 / AX5x-256M design with two jacks.
 - Don't flash a main (non-NSS) build over an NSS image with *Keep settings*:
   on 2026-12-02 it came up with the wired side cut off from the CPU, reachable
   only over Wi-Fi.
-- 256 MiB is limited: about 60 MB available after boot on `nss-zapret`, 53 MB
-  at the lowest under load (see *Downloads*). ath11k's default DP
+- 256 MiB is limited: 41-51 MB available at the lowest during speed tests
+  with everything on (see *Downloads*). ath11k's NSS profile for 256 MB boards
+  (`CONFIG_ATH11K_NSS_MEM_PROFILE_256M`) accounts for about 15 MB of that. ath11k's default DP
   rings alone would take ~77 MB (the main patches carry smaller rings).
 - Speed tests could exhaust RAM with kernel network buffers; the OOM killer
   then took `hostapd` and `netifd` (Wi-Fi drops, network restart). zram does
   not help (it only compresses user memory). The images set
-  `vm.watermark_boost_factor=0`, `vm.min_free_kbytes=8192` and, on AP images,
-  `pfifo_fast` instead of `fq_codel` and a 2048-packet backlog
-  (`/etc/sysctl.d/95-r5-lowmem.conf`).
-- Leave bridge STP off on the AP: with STP every Wi-Fi restart blocks that
+  `vm.watermark_boost_factor=0`, `vm.min_free_kbytes=8192` and, in access point
+  mode, `pfifo_fast` instead of `fq_codel` and a 2048-packet backlog
+  (`/etc/sysctl.d/95-r5-lowmem.conf`, `96-r5-ap.conf`).
+- Leave bridge STP off on an access point (`r5-mode ap` does): with STP every Wi-Fi restart blocks that
   port for 16 s.
 
 ## Repository
@@ -217,9 +209,10 @@ It is the Archer AX55 v1 / AX5x-256M design with two jacks.
 | `GUIDE.md` | which image for which situation, limits, setup and optional settings |
 | `patches/openwrt-main/` | 5 commits for OpenWrt main (base commit in `BASE`) |
 | `patches/openwrt-nss-edma/` | boot guard commit for kuncy7/openwrt-nss-edma (the device support itself was merged there via [PR #99](https://github.com/kuncy7/openwrt-nss-edma/pull/99)) |
-| `port/clean/`, `port/nss/` | DTS, boot guard, AP first-boot defaults (`90-r5-ap-mode`), low-memory sysctls |
+| `port/clean/`, `port/nss/` | DTS, boot guard |
+| `port/files/` | files added to the images: `r5-mode`, low-memory sysctls, graphs off by default |
 | `port/zapret/`, `port/ap-doh/` | OpenWrt packages `zapret-ap` and `ap-doh`, and the rtl8365mb `bridge_offload` kernel patch |
-| `configs/` | package selection per image (`common-ap`, `common-router`, `nss`, `nss-router`, `zapret`), used by CI |
+| `configs/` | package selection per image (`common-router`, `nss`, `nss-router`, `plus`), used by CI |
 | `port/ipq-wifi/` | board-2.bin files from the EU stock firmware |
 | `r5-analysis.md` | stock firmware analysis: container, flash layout, DTS, update path, U-Boot, results |
 | `notes/` | update-path and similar-device findings |
@@ -238,14 +231,16 @@ git clone -b c3po-tag-8021q https://github.com/kuncy7/openwrt-nss-edma && cd ope
 git checkout $(cat ../patches/openwrt-nss-edma/BASE) && git am ../patches/openwrt-nss-edma/*.patch
 
 ./scripts/feeds update -a && ./scripts/feeds install -a
-mkdir -p files/etc/uci-defaults && cp ../port/clean/9[07]-r5-* files/etc/uci-defaults/
-cat ../configs/common-ap.config > .config            # NSS: also ../configs/nss.config
-mkdir -p files/etc/sysctl.d && cp ../port/clean/95-r5-lowmem.conf files/etc/sysctl.d/
-# router instead: configs/common-router.config (NSS: + nss.config + nss-router.config), no 90-r5-ap-mode,
-#   95-r5-lowmem-router.conf as files/etc/sysctl.d/95-r5-lowmem.conf
-# AP + zapret + DoH (NSS): also configs/zapret.config, port/zapret -> package/zapret-ap (Makefile, files),
-#   port/ap-doh -> package/ap-doh, port/zapret/kernel/*.patch -> target/linux/qualcommax/patches-6.18/
+cp -r ../port/files/router files
+# main image:       common-router.config only
+# nss-router:       as below
+# nss-router-plus:  also ../configs/plus.config, port/files/router-plus/ into files/,
+#   port/zapret -> package/zapret-ap (Makefile, files), port/ap-doh -> package/ap-doh,
+#   port/zapret/kernel/*.patch -> target/linux/qualcommax/patches-6.18/
+cat ../configs/{common-router,nss,nss-router}.config > .config
 make defconfig && make -j$(nproc)
+# switching between the images in one tree: delete build_dir/target-*/linux-* first,
+# or modules of the other kernel configuration end up in the image and crash it
 ```
 
 ## Credits
