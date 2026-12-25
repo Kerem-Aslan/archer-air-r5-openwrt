@@ -179,7 +179,8 @@ jobs:
           while IFS= read -r req; do grep -qxF "$req" .config || dropped+=("$req"); done \
             < <(cat "${frags[@]}" | grep -E '^CONFIG_[A-Za-z0-9_-]+=' | sort -u)
           if [[ ${#dropped[@]} -gt 0 ]]; then printf '::error::defconfig dropped %s\n' "${dropped[@]}"; exit 1; fi
-          mkdir -p files/etc/sysctl.d
+          mkdir -p files/etc/sysctl.d files/etc/uci-defaults
+          install -m 0755 ../r5/port/clean/97-r5-statistics files/etc/uci-defaults/97-r5-statistics
           if [[ "$ROLE" == ap || "$ROLE" == zapret ]]; then
             bad='firewall|firewall4|dnsmasq-full|odhcpd-ipv6only|ppp'
             # zapret: ap-doh uses dnsmasq as a DNS cache and keeps its DHCP service off
@@ -187,7 +188,6 @@ jobs:
             if grep -E "^CONFIG_PACKAGE_(${bad})=y" .config; then
               echo "::error::a package the AP image must not carry is selected"; exit 1
             fi
-            mkdir -p files/etc/uci-defaults
             install -m 0755 ../r5/port/clean/90-r5-ap-mode files/etc/uci-defaults/90-r5-ap-mode
             install -m 0644 ../r5/port/clean/95-r5-lowmem.conf files/etc/sysctl.d/95-r5-lowmem.conf
           else

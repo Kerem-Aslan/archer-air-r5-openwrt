@@ -1,0 +1,2 @@
+# Domains that the block lists must not block, one per line. Subdomains are
+# allowed too. Apply with: /usr/sbin/ap-doh-blocklist

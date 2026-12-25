@@ -51,7 +51,8 @@ wired speed test.
 Wi-Fi is **off** on first boot in all images, as on every OpenWrt image.
 Included everywhere: LuCI (also https), zram-swap, usteer, WireGuard (kmod,
 tools, LuCI), `kmod-tun` (for VPN packages such as tailscale), iperf3,
-ethtool, ip-full, tcpdump-mini, htop. 802.11s mesh is offloaded to the NSS
+ethtool, ip-full, tcpdump-mini, htop, statistics graphs (off, see
+[GUIDE.md](GUIDE.md#5-optional-settings)). 802.11s mesh is offloaded to the NSS
 (open or SAE; not tested on the R5). The R5 has no USB port, so the USB and
 ext4 drivers of the target are left out.
 
@@ -119,7 +120,8 @@ on, the image behaves like the plain AP image. Setup steps:
   (Android Private DNS, browser DoH) keep using it. If the proxy is not
   running, DNS goes to the main router as before. A DNS cache (a small
   `dnsmasq`, DNS only) answers repeated names from the R5 and falls back to a
-  second provider if you add one.
+  second provider if you add one. It can also block ads and trackers with a
+  list you choose ([GUIDE.md](GUIDE.md#block-ads-and-trackers)).
 
 Memory with both running: see *Downloads*. No out-of-memory events; all AP
 images carry `/etc/sysctl.d/95-r5-lowmem.conf`, see *Known issues*.
@@ -236,7 +238,7 @@ git clone -b c3po-tag-8021q https://github.com/kuncy7/openwrt-nss-edma && cd ope
 git checkout $(cat ../patches/openwrt-nss-edma/BASE) && git am ../patches/openwrt-nss-edma/*.patch
 
 ./scripts/feeds update -a && ./scripts/feeds install -a
-mkdir -p files/etc/uci-defaults && cp ../port/clean/90-r5-ap-mode files/etc/uci-defaults/
+mkdir -p files/etc/uci-defaults && cp ../port/clean/9[07]-r5-* files/etc/uci-defaults/
 cat ../configs/common-ap.config > .config            # NSS: also ../configs/nss.config
 mkdir -p files/etc/sysctl.d && cp ../port/clean/95-r5-lowmem.conf files/etc/sysctl.d/
 # router instead: configs/common-router.config (NSS: + nss.config + nss-router.config), no 90-r5-ap-mode,

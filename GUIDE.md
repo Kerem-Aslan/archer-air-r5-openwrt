@@ -234,6 +234,32 @@ from the R5, in about 4 ms instead of 56 ms in our test. It is a separate
 `dnsmasq` for DNS only. The regular `dnsmasq` service, which is also a DHCP
 server, stays off; don't turn it on behind another router.
 
+### Block ads and trackers
+
+Needs DoH as above. The DNS cache can block the domains of a list, for every
+client that uses the R5's DNS. No list is preset. Measured on the R5:
+
+| List (dnsmasq format) | Domains | RAM |
+|---|---|---|
+| [oisd small](https://oisd.nl) | 70,000 | 6 MB |
+| [hagezi light](https://github.com/hagezi/dns-blocklists) | 104,000 | 9 MB |
+| hagezi normal (`multi.txt`) | 198,000 | 16 MB |
+| hagezi pro (`pro.txt`) | 241,000 | 19 MB |
+
+```sh
+uci add_list ap-doh.main.blocklist='https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/dnsmasq/light.txt'
+uci commit ap-doh && /etc/init.d/ap-doh restart
+logread -e ap-doh-blocklist       # "block list updated: ... domains"
+```
+
+The list is fetched again every Monday at 4 am. If a download fails, the old
+one stays. If a site breaks, put its domain into `/etc/ap-doh/allow.txt` and run
+`/usr/sbin/ap-doh-blocklist`. To turn blocking off:
+`uci delete ap-doh.main.blocklist; uci commit ap-doh; /etc/init.d/ap-doh-cache restart`.
+
+Not blocked: ads that come from the same domain as the content, such as
+YouTube's, and clients that use their own encrypted DNS.
+
 ### Check
 
 From an SSH session (`ssh root@<R5 address>`):
@@ -275,6 +301,7 @@ You have two options. The first is the easiest:
 | What | How | Cost |
 |---|---|---|
 | Band steering (move clients from 2.4 to 5 GHz without dropping them) | On each `wifi-iface` in `/etc/config/wireless`: `option ieee80211k '1'` and `option bss_transition '1'`, then `wifi reload`. usteer is preinstalled. | None. Needs the full hostapd (`wpad-mbedtls`), which every image ships. With `wpad-basic` the interface would not come up. |
+| Graphs of memory, CPU, traffic, Wi-Fi signal and temperature | `uci set luci_statistics.collectd.autostart=1; uci commit luci_statistics; for s in luci_statistics collectd; do /etc/init.d/$s enable; done; /etc/init.d/luci_statistics start`, then *Statistics* in LuCI. *Statistics -> Setup* chooses what is recorded. For traffic, pick `lan` and `wan`: accelerated traffic does not show up on `br-lan`. | 3.5 MB (measured with Wi-Fi and temperature on). The history is in RAM and starts over after a reboot. |
 | Bridge STP | Leave it off on the AP (*Network -> Interfaces -> Devices -> br-lan*) | With STP on, every Wi-Fi restart blocks the port for 16 s. |
 
 ## 6. Updating

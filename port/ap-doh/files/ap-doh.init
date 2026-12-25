@@ -47,7 +47,7 @@ do_start() {
 	config_get cache_port main cache_port 5300
 	if [ "$cache" = 1 ]; then
 		i=0
-		while ! listening "$cache_port" && [ $i -lt 5 ]; do i=$((i + 1)); sleep 1; done
+		while ! listening "$cache_port" && [ $i -lt 15 ]; do i=$((i + 1)); sleep 1; done
 		if listening "$cache_port"; then
 			port=$cache_port
 		else

@@ -1,0 +1,9 @@
+#!/bin/sh
+# luci-app-statistics collects data as soon as it is installed. Keep it off
+# until the user turns it on. The choice is in /etc/config, so it survives an
+# update, which "service ... enable" does not.
+#   uci set luci_statistics.collectd.autostart=1; uci commit luci_statistics
+[ "$(uci -q get luci_statistics.collectd.autostart)" = 1 ] && exit 0
+/etc/init.d/luci_statistics disable
+/etc/init.d/collectd disable
+exit 0
