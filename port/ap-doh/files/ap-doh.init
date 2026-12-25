@@ -29,9 +29,10 @@ listening() {
 }
 
 do_start() {
-	local enabled br port mac i=0
+	local enabled br port mac cache cache_port i=0
 	config_load ap-doh
 	config_get_bool enabled main enabled 0
+	/etc/init.d/ap-doh-cache start	# does nothing if already running or off
 	[ "$enabled" = 1 ] || { stop; return 0; }
 	config_get br main bridge br-lan
 	config_get port main port 5053
@@ -41,6 +42,18 @@ do_start() {
 		[ $i -gt 30 ] && { logger -t ap-doh "no DoH proxy listening on all addresses, port $port (https-dns-proxy: resolver set, listen address ::?): DNS not redirected"; stop; return 1; }
 		sleep 1
 	done
+	# clients go to the cache in front of the proxy; without it, straight to the proxy
+	config_get_bool cache main cache 1
+	config_get cache_port main cache_port 5300
+	if [ "$cache" = 1 ]; then
+		i=0
+		while ! listening "$cache_port" && [ $i -lt 5 ]; do i=$((i + 1)); sleep 1; done
+		if listening "$cache_port"; then
+			port=$cache_port
+		else
+			logger -t ap-doh "DNS cache is not running, using the proxy directly"
+		fi
+	fi
 	mac=$(cat /sys/class/net/$br/address) || return 1
 	sysctl -qw net.ipv4.conf.$br.route_localnet=0
 
@@ -73,7 +86,7 @@ $nat4
 	}
 }
 NFT
-	logger -t ap-doh "DNS from $br redirected to DoH proxy :$port"
+	logger -t ap-doh "DNS from $br redirected to :$port"
 }
 
 # the proxy may still be starting: wait for it in the background, not in the boot sequence

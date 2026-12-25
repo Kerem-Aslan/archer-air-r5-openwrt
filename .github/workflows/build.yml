@@ -181,7 +181,10 @@ jobs:
           if [[ ${#dropped[@]} -gt 0 ]]; then printf '::error::defconfig dropped %s\n' "${dropped[@]}"; exit 1; fi
           mkdir -p files/etc/sysctl.d
           if [[ "$ROLE" == ap || "$ROLE" == zapret ]]; then
-            if grep -E '^CONFIG_PACKAGE_(firewall|firewall4|dnsmasq|dnsmasq-full|odhcpd-ipv6only|ppp)=y' .config; then
+            bad='firewall|firewall4|dnsmasq-full|odhcpd-ipv6only|ppp'
+            # zapret: ap-doh uses dnsmasq as a DNS cache and keeps its DHCP service off
+            [[ "$ROLE" == ap ]] && bad+='|dnsmasq'
+            if grep -E "^CONFIG_PACKAGE_(${bad})=y" .config; then
               echo "::error::a package the AP image must not carry is selected"; exit 1
             fi
             mkdir -p files/etc/uci-defaults

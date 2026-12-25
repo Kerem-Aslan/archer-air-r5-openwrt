@@ -78,8 +78,8 @@ Example: for the AP image, `openwrt-r5-nss-ap-factory.bin` first, later
   Android *Private DNS*, iOS profiles, and browser *Secure DNS* set to a fixed
   provider. They still get zapret, just not the R5's DoH. That is fine as long
   as their own DNS is not the ISP's.
-- **One DoH provider, no failover.** If it is down, R5 clients lose DNS until
-  you switch to another provider (section 3).
+- **With one DoH provider there is no fallback.** If it is down, R5 clients lose
+  DNS. Add a second one (section 3).
 - **`wired 1` (default) stops the switch from bridging the two jacks itself.**
   Wired traffic then passes the CPU, where NSS still accelerates it (measured
   ~650 Mbit/s at ~5 % CPU). Set `wired 0` if you only need the bypass on Wi-Fi.
@@ -218,11 +218,21 @@ reachable over IPv4.
    uci commit https-dns-proxy && /etc/init.d/https-dns-proxy restart
    ```
 
-3. Hand the clients' DNS to it:
+3. Optional: add a second provider the same way with `listen_port` `5054`. DNS
+   then keeps working when one of them is down. Both are used in normal
+   operation too, so if you picked the first one for its filtering, pick a
+   second one with the same filtering.
+4. Hand the clients' DNS to it:
 
    ```sh
    uci set ap-doh.main.enabled=1 && uci commit ap-doh && /etc/init.d/ap-doh restart
    ```
+
+A DNS cache sits in front of the providers (`option cache '1'` in
+`/etc/config/ap-doh`): a name that any client has asked for before is answered
+from the R5, in about 4 ms instead of 56 ms in our test. It is a separate
+`dnsmasq` for DNS only. The regular `dnsmasq` service, which is also a DHCP
+server, stays off; don't turn it on behind another router.
 
 ### Check
 
@@ -231,6 +241,7 @@ From an SSH session (`ssh root@<R5 address>`):
 ```sh
 /etc/init.d/zapret-ap status                       # running
 nft list tables                                    # bridge zapret_ap, bridge ap_doh, inet ap_doh
+/etc/init.d/ap-doh-cache status                    # running
 cat /proc/sys/net/ecm/ecm_classifier_default/accel_delay_pkts   # 12
 nslookup -port=5053 example.com 127.0.0.1          # answer from the DoH proxy
 logread -e zapret-ap -e ap-doh                     # what they did, and why not

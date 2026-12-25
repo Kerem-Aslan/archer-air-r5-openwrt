@@ -1,0 +1,11 @@
+#!/bin/sh
+# dnsmasq is only here for the DNS cache (ap-doh-cache). Its own service would
+# be a second DHCP server in the main router's network: keep it off.
+uci -q get dhcp.ap_doh >/dev/null || uci -q batch <<'CFG'
+set dhcp.ap_doh='ap_doh'
+set dhcp.lan.ignore='1'
+set dhcp.@dnsmasq[0].port='0'
+commit dhcp
+CFG
+[ "$(uci -q get dhcp.lan.ignore)" = 1 ] && /etc/init.d/dnsmasq disable
+exit 0

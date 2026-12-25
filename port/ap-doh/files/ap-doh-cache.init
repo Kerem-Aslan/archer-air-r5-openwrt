@@ -1,0 +1,55 @@
+#!/bin/sh /etc/rc.common
+# DNS cache between the redirected clients and https-dns-proxy, which has no
+# cache of its own. A separate dnsmasq instance: DNS only, no DHCP. It asks
+# every resolver in /etc/config/https-dns-proxy, so with two of them DNS keeps
+# working when one provider is down.
+
+START=98
+STOP=06
+USE_PROCD=1
+
+CONF=/var/etc/ap-doh-cache.conf
+
+add_server() {
+	local port
+	config_get port "$1" listen_port "$next_port"
+	next_port=$((next_port + 1))
+	echo "server=127.0.0.1#$port" >> "$CONF"
+}
+
+start_service() {
+	local enabled cache port size next_port=5053
+	config_load ap-doh
+	config_get_bool enabled main enabled 0
+	config_get_bool cache main cache 1
+	config_get port main cache_port 5300
+	config_get size main cache_size 5000
+	[ "$enabled" = 1 ] && [ "$cache" = 1 ] || return 0
+
+	mkdir -p "${CONF%/*}"
+	cat > "$CONF" <<-EOT
+	port=$port
+	user=dnsmasq
+	group=dnsmasq
+	no-resolv
+	no-hosts
+	no-poll
+	cache-size=$size
+	use-stale-cache=3600
+	edns-packet-max=1232
+	dns-forward-max=300
+	EOT
+	config_load https-dns-proxy
+	config_foreach add_server https-dns-proxy
+	grep -q '^server=' "$CONF" || return 0
+
+	procd_open_instance
+	procd_set_param command /usr/sbin/dnsmasq -k -C "$CONF"
+	procd_set_param file "$CONF"
+	procd_set_param respawn
+	procd_close_instance
+}
+
+service_triggers() {
+	procd_add_reload_trigger ap-doh https-dns-proxy
+}
