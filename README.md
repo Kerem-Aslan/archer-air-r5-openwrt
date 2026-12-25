@@ -44,7 +44,9 @@ more free RAM) and `vm.min_free_kbytes=8192` (OpenWrt: 16384; about 12 MB more
 counts as available, the use is the same). With both, `nss-zapret` with zapret
 and DoH on had 60 MB available after boot and 53 MB at the lowest during speed
 tests on 5 GHz (160 MHz, 2026-12-25). The same image without the profile went
-down to 26 MB. The download speed was the same, about 900 Mbit/s.
+down to 26 MB. The download speed was the same, about 900 Mbit/s. `nss-ap` had
+73 MB available when idle (page cache dropped) and 71 MB at the lowest during a
+wired speed test.
 
 Wi-Fi is **off** on first boot in all images, as on every OpenWrt image.
 Included everywhere: LuCI (also https), zram-swap, usteer, WireGuard (kmod,
@@ -115,11 +117,12 @@ on, the image behaves like the plain AP image. Setup steps:
   server they ask. No resolver is preset; which one is fastest depends on the
   ISP ([GUIDE.md](GUIDE.md#turn-on-doh)). Clients with their own encrypted DNS
   (Android Private DNS, browser DoH) keep using it. If the proxy is not
-  running, DNS goes to the main router as before.
+  running, DNS goes to the main router as before. A DNS cache (a small
+  `dnsmasq`, DNS only) answers repeated names from the R5 and falls back to a
+  second provider if you add one.
 
-Memory with both running: 27 MB available idle, 21 MB at the lowest under
-load, no out-of-memory events (see the table under *Downloads*; all AP images
-carry `/etc/sysctl.d/95-r5-lowmem.conf`, see *Known issues*).
+Memory with both running: see *Downloads*. No out-of-memory events; all AP
+images carry `/etc/sysctl.d/95-r5-lowmem.conf`, see *Known issues*.
 
 ## Automatic builds
 
@@ -193,8 +196,8 @@ It is the Archer AX55 v1 / AX5x-256M design with two jacks.
 - Don't flash a main (non-NSS) build over an NSS image with *Keep settings*:
   on 2026-12-02 it came up with the wired side cut off from the CPU, reachable
   only over Wi-Fi.
-- 256 MiB is tight: 27-32 MB available idle on the NSS AP images, 21-30 MB
-  at the lowest under load (table under *Downloads*). ath11k's default DP
+- 256 MiB is limited: about 60 MB available after boot on `nss-zapret`, 53 MB
+  at the lowest under load (see *Downloads*). ath11k's default DP
   rings alone would take ~77 MB (the main patches carry smaller rings).
 - Speed tests could exhaust RAM with kernel network buffers; the OOM killer
   then took `hostapd` and `netifd` (Wi-Fi drops, network restart). zram does
