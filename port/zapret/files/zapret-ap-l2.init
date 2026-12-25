@@ -1,5 +1,5 @@
 #!/bin/sh /etc/rc.common
-# Before the network comes up: with zapret-ap enabled and "wired" on, the
+# Access point only. Before the network comes up: with zapret-ap enabled and "wired" on, the
 # switch does not forward between the bridged jacks by itself, so traffic of
 # wired clients also passes the CPU (and the zapret/DoH bridge rules).
 # Takes effect when the bridge is built: after a reboot or a network restart.
@@ -13,7 +13,7 @@ start() {
 	config_load zapret-ap
 	config_get_bool enabled main enabled 0
 	config_get_bool wired main wired 1
-	if [ "$enabled" = 1 ] && [ "$wired" = 1 ]; then
+	if [ "$enabled" = 1 ] && [ "$wired" = 1 ] && ! uci -q get network.wan >/dev/null; then
 		echo N > $P
 	else
 		echo Y > $P

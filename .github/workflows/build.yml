@@ -4,12 +4,12 @@ name: Build Archer Air R5 images
 # patches/openwrt-nss-edma/, build the NSS images and publish them together as one pre-release
 # (one asset pair per image). patches/openwrt-main/ (plain OpenWrt main) is kept for upstream
 # work; no images are published for it.
-#   role ap:      configs/common-ap.config + nss.config + port/clean/90-r5-ap-mode (no firewall / DHCP server)
-#   role router:  configs/common-router.config + nss.config + nss-router.config, OpenWrt defaults
-#   role zapret:  AP + configs/zapret.config: port/zapret (nfqws on the bridge, with the
-#                 rtl8365mb bridge_offload kernel patch) and port/ap-doh (DNS over HTTPS); both are
-#                 installed but off, with no strategy and no resolver preset
-# All AP images get port/clean/95-r5-lowmem.conf, router images port/clean/95-r5-lowmem-router.conf.
+#   router:       configs/common-router.config + nss.config + nss-router.config, OpenWrt defaults
+#   router-plus:  the same + configs/plus.config: port/zapret (nfqws, with the rtl8365mb
+#                 bridge_offload kernel patch), port/ap-doh (DNS over HTTPS, DNS cache, ad
+#                 blocking) and graphs. All installed but off, nothing preset.
+# Both carry port/files/router/ (memory settings, r5-mode: router or access point);
+# router-plus also port/files/router-plus/.
 # A run is skipped when neither the upstream tree nor this repository changed since the last
 # release (tag r5-<date>-n<nss7>-r<repo7>). A failed build (for example a patch that no longer
 # applies) leaves its image out of the release and fails the run, and GitHub mails the owner.
@@ -24,7 +24,7 @@ on:
       role:
         description: "Image type"
         type: choice
-        options: [all, ap, router, zapret]
+        options: [all, router, router-plus]
         default: all
       force:
         description: "Build even if nothing changed"
@@ -82,7 +82,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        role: [ap, router, zapret]
+        role: [router, router-plus]
     env:
       FLAVOUR: nss
       ROLE: ${{ matrix.role }}
@@ -146,7 +146,7 @@ jobs:
             fi
             git am -3 "$p" || { echo "::error::$(basename "$p") no longer applies to ${{ steps.src.outputs.upstream }}"; git am --show-current-patch=diff | head -50; exit 1; }
           done
-          if [[ "$ROLE" == zapret ]]; then
+          if [[ "$ROLE" == router-plus ]]; then
             kv=$(sed -n 's/^KERNEL_PATCHVER:=//p' target/linux/qualcommax/Makefile)
             cp ../r5/port/zapret/kernel/*.patch "target/linux/qualcommax/patches-${kv}/"
             mkdir -p package/zapret-ap package/ap-doh
@@ -167,35 +167,23 @@ jobs:
         working-directory: src
         run: |
           set -euo pipefail
-          if [[ "$ROLE" == ap || "$ROLE" == zapret ]]; then
-            frags=(../r5/configs/common-ap.config ../r5/configs/nss.config)
-            [[ "$ROLE" == zapret ]] && frags+=(../r5/configs/zapret.config)
-          else
-            frags=(../r5/configs/common-router.config ../r5/configs/nss.config ../r5/configs/nss-router.config)
-          fi
+          frags=(../r5/configs/common-router.config ../r5/configs/nss.config ../r5/configs/nss-router.config)
+          [[ "$ROLE" == router-plus ]] && frags+=(../r5/configs/plus.config)
           cat "${frags[@]}" >.config
           make defconfig
           dropped=()
           while IFS= read -r req; do grep -qxF "$req" .config || dropped+=("$req"); done \
             < <(cat "${frags[@]}" | grep -E '^CONFIG_[A-Za-z0-9_-]+=' | sort -u)
           if [[ ${#dropped[@]} -gt 0 ]]; then printf '::error::defconfig dropped %s\n' "${dropped[@]}"; exit 1; fi
-          mkdir -p files/etc/sysctl.d files/etc/uci-defaults
-          install -m 0755 ../r5/port/clean/97-r5-statistics files/etc/uci-defaults/97-r5-statistics
-          if [[ "$ROLE" == ap || "$ROLE" == zapret ]]; then
-            bad='firewall|firewall4|dnsmasq-full|odhcpd-ipv6only|ppp'
-            # zapret: ap-doh uses dnsmasq as a DNS cache and keeps its DHCP service off
-            [[ "$ROLE" == ap ]] && bad+='|dnsmasq'
-            if grep -E "^CONFIG_PACKAGE_(${bad})=y" .config; then
-              echo "::error::a package the AP image must not carry is selected"; exit 1
-            fi
-            install -m 0755 ../r5/port/clean/90-r5-ap-mode files/etc/uci-defaults/90-r5-ap-mode
-            install -m 0644 ../r5/port/clean/95-r5-lowmem.conf files/etc/sysctl.d/95-r5-lowmem.conf
-          else
-            install -m 0644 ../r5/port/clean/95-r5-lowmem-router.conf files/etc/sysctl.d/95-r5-lowmem.conf
-            for pkg in firewall4 dnsmasq odhcpd-ipv6only ppp-mod-pppoe; do
-              grep -q "^CONFIG_PACKAGE_${pkg}=y" .config || { echo "::error::router image without $pkg"; exit 1; }
-            done
-          fi
+          mkdir -p files
+          cp -r ../r5/port/files/router/. files/
+          [[ "$ROLE" == router-plus ]] && cp -r ../r5/port/files/router-plus/. files/
+          for x in usr/sbin/r5-mode etc/uci-defaults/90-r5-mode; do
+            [[ -x "files/$x" ]] || { echo "::error::$x is missing or not executable"; exit 1; }
+          done
+          for pkg in firewall4 dnsmasq odhcpd-ipv6only ppp-mod-pppoe; do
+            grep -q "^CONFIG_PACKAGE_${pkg}=y" .config || { echo "::error::router image without $pkg"; exit 1; }
+          done
           ./scripts/diffconfig.sh >diffconfig.txt
 
       - name: Restore source archives
@@ -320,9 +308,8 @@ jobs:
           wantr="${{ inputs.role || 'all' }}"
           desc() {
             case "$1" in
-              nss-ap)      echo "Access point (NSS). Both jacks bridged, address from your router, no firewall / DHCP server. ~930 Mbit/s on 5 GHz." ;;
-              nss-zapret)  echo "Access point (NSS) as nss-ap, plus zapret and DNS over HTTPS installed but **off**: no strategy and no resolver preset (GUIDE.md)." ;;
-              nss-router)  echo "Router (NSS). WAN jack = wan (DHCP, PPPoE), LAN + Wi-Fi = 192.168.1.1, firewall, DHCP server. Not tested on hardware." ;;
+              nss-router)      echo "Router (NSS) with SQM, UPnP, dynamic DNS and Wake-on-LAN, off until configured. WAN jack = wan (DHCP, PPPoE), LAN + Wi-Fi = 192.168.1.1. \`r5-mode ap\` turns it into an access point." ;;
+              nss-router-plus) echo "As nss-router, plus zapret, DNS over HTTPS, DNS cache, ad blocking and graphs, installed but **off** (GUIDE.md)." ;;
             esac
           }
           missing=()
@@ -331,7 +318,7 @@ jobs:
             echo
             echo "| Image | First install (stock web UI) | Update (OpenWrt) | |"
             echo "|---|---|---|---|"
-            for img in nss-ap nss-zapret nss-router; do
+            for img in nss-router nss-router-plus; do
               r=${img#*-}
               [[ "$wantr" == all || "$wantr" == "$r" ]] || continue
               if [[ -f "openwrt-r5-${img}-factory.bin" ]]; then
@@ -344,7 +331,8 @@ jobs:
             if [[ ${#missing[@]} -gt 0 ]]; then echo "**Not in this release (build failed):** ${missing[*]}"; echo; fi
             echo "- upstream: kuncy7/openwrt-nss-edma \`${NSS_BRANCH}\` @ \`${NSS_SHA:0:7}\`"
             echo "- this repository @ \`${GITHUB_SHA:0:7}\` (patches, \`configs/\`); \`diffconfig-*.txt\`: package selection of each image"
-            echo "- Wi-Fi off on first boot. Switching between AP and router images: flash without keeping settings. See the README (*Install*, *Recovery*)."
+            echo "- Wi-Fi off on first boot. See the README (*Install*, *Recovery*)."
+            echo "- There are no separate access point images any more. Coming from nss-ap or nss-zapret: update with nss-router or nss-router-plus and keep settings, the R5 stays an access point."
             echo "- Not tested on hardware before publishing: automatic build. Experimental."
             echo
             echo '```'; cat sha256.txt; echo '```'

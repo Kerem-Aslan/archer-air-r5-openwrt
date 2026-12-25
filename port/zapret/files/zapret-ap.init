@@ -1,11 +1,14 @@
 #!/bin/sh /etc/rc.common
-# zapret (nfqws) on a bridged access point.
+# zapret (nfqws) for a router or a bridged access point.
 #
-# Bridged traffic never reaches the inet hooks, so the queue rules live in a
-# "bridge" table; nf_conntrack_bridge supplies the conntrack packet counters
-# that limit queueing to the first packets of a connection. With NSS, ECM
-# would offload a flow before those packets reach Linux, so the ECM
-# acceleration delay is raised while the service runs.
+# Router (there is a "wan" interface): the queue rules sit behind the NAT on the
+# WAN device, as in zapret's own nftables scripts. Packets that nfqws makes are
+# not tracked, or the NAT would change them.
+# Access point: bridged traffic never reaches the inet hooks, so the queue
+# rules live in a "bridge" table; nf_conntrack_bridge supplies the conntrack
+# packet counters that limit queueing to the first packets of a connection.
+# With NSS, ECM would offload a flow before those packets reach Linux, so the
+# ECM acceleration delay is raised while the service runs.
 
 START=95
 STOP=10
@@ -15,6 +18,7 @@ NFQWS=/opt/zapret/nfq/nfqws
 DIR=/etc/zapret-ap
 TABLE=zapret_ap
 MARK=0x40000000
+MARK_POSTNAT=0x20000000
 ECM_DELAY=/proc/sys/net/ecm/ecm_classifier_default/accel_delay_pkts
 
 # "80 443" / "80,443" -> "80, 443"
@@ -27,6 +31,59 @@ port_set() {
 
 rules_del() {
 	nft delete table bridge $TABLE 2>/dev/null
+	nft delete table inet $TABLE 2>/dev/null
+}
+
+is_router() {
+	uci -q get network.wan >/dev/null
+}
+
+# device names of the WAN interfaces, known before they are up: "wan, pppoe-wan"
+wan_devs() {
+	local i proto dev list=""
+	for i in $(uci -q get zapret-ap.main.wan || echo wan wan6); do
+		proto=$(uci -q get network.$i.proto)
+		dev=$(uci -q get network.$i.device)
+		case "$proto" in
+		"") continue ;;
+		pppoe|pppoa|pptp|l2tp) dev="$proto-$i" ;;
+		esac
+		case "$dev" in ""|@*) continue ;; esac
+		case ",$list," in *",\"$dev\","*) ;; *) list="${list:+$list,}\"$dev\"" ;; esac
+	done
+	echo "$list"
+}
+
+rules_add_router() {
+	local q="$1" tcp="$2" udp="$3" out="$4" in="$5" wan
+	wan=$(wan_devs)
+	[ -n "$wan" ] || { logger -t zapret-ap "no WAN device found"; return 1; }
+	{
+		echo "table inet $TABLE"
+		echo "delete table inet $TABLE"
+		echo "table inet $TABLE {"
+		echo "  chain postnat {"
+		echo "    type filter hook postrouting priority 101; policy accept;"
+		echo "    meta mark & $MARK != 0 return"
+		[ -n "$tcp" ] && echo "    oifname { $wan } tcp dport { $tcp } ct original packets 1-$out meta mark set meta mark | $MARK_POSTNAT queue num $q bypass"
+		[ -n "$udp" ] && echo "    oifname { $wan } udp dport { $udp } ct original packets 1-$out meta mark set meta mark | $MARK_POSTNAT queue num $q bypass"
+		echo "  }"
+		if [ -n "$tcp" ] && [ "$in" -gt 0 ]; then
+			echo "  chain prenat {"
+			echo "    type filter hook prerouting priority -101; policy accept;"
+			echo "    iifname { $wan } tcp sport { $tcp } ct reply packets 1-$in queue num $q bypass"
+			echo "  }"
+		fi
+		echo "  chain nfqws_out {"
+		echo "    type filter hook output priority -401; policy accept;"
+		echo "    meta mark & $MARK == 0 return"
+		echo "    meta mark & $MARK_POSTNAT != 0 notrack"
+		echo "    ip frag-off & 0x1fff != 0 notrack"
+		echo "    exthdr frag exists notrack"
+		echo "    tcp flags ! syn,rst,ack notrack"
+		echo "  }"
+		echo "}"
+	} | nft -f -
 }
 
 rules_add() {
@@ -79,7 +136,7 @@ start_service() {
 
 	# nfqws sends its packets from the R5 with the client's source address; an
 	# IPv6 default route restricted to the R5's own prefix would not carry them
-	if [ "$(uci -q get network.lan6.proto)" = dhcpv6 ] && [ "$(uci -q get network.lan6.sourcefilter)" != 0 ]; then
+	if ! is_router && [ "$(uci -q get network.lan6.proto)" = dhcpv6 ] && [ "$(uci -q get network.lan6.sourcefilter)" != 0 ]; then
 		uci set network.lan6.sourcefilter='0'
 		uci commit network
 		ubus call network reload
@@ -105,12 +162,18 @@ start_service() {
 	esac
 	OPTS=$(echo "$OPTS" | sed -e "s#<HOSTLIST_NOAUTO>#$hl_noauto#g" -e "s#<HOSTLIST>#$hl#g")
 
-	modprobe nf_conntrack_bridge 2>/dev/null
+	local add=rules_add
+	if is_router; then
+		add=rules_add_router
+	else
+		modprobe nf_conntrack_bridge 2>/dev/null
+	fi
 	modprobe nft_queue 2>/dev/null
 	sysctl -qw net.netfilter.nf_conntrack_acct=1
 	[ -w "$ECM_DELAY" ] && echo "$ecm" > "$ECM_DELAY"
 
-	rules_add "$qnum" "$(port_set "$tcp")" "$(port_set "$udp")" "$out" "$in" || {
+	rules_del
+	$add "$qnum" "$(port_set "$tcp")" "$(port_set "$udp")" "$out" "$in" || {
 		logger -t zapret-ap "nft rules failed"
 		return 1
 	}
@@ -140,5 +203,5 @@ stop_service() {
 }
 
 service_triggers() {
-	procd_add_reload_trigger zapret-ap
+	procd_add_reload_trigger zapret-ap network
 }

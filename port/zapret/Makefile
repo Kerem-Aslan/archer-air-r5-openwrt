@@ -1,15 +1,15 @@
 #
-# zapret (nfqws) for the Archer Air R5 used as a bridged access point.
+# zapret (nfqws) for the Archer Air R5, as a router or a bridged access point.
 # Upstream: https://github.com/bol-van/zapret (MIT). Only nfqws, mdig, ip2net,
 # the fake payloads and blockcheck.sh are installed; the firewall integration
-# is replaced by /etc/init.d/zapret-ap, which queues bridged traffic.
+# is replaced by /etc/init.d/zapret-ap.
 #
 
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=zapret-ap
 PKG_VERSION:=2026.11.13
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/bol-van/zapret.git
@@ -26,7 +26,7 @@ include $(INCLUDE_DIR)/package.mk
 define Package/zapret-ap
   SECTION:=net
   CATEGORY:=Network
-  TITLE:=zapret nfqws DPI bypass for a bridged access point
+  TITLE:=zapret nfqws DPI bypass for a router or access point
   URL:=https://github.com/bol-van/zapret
   DEPENDS:=+nftables +kmod-nft-queue +kmod-nft-bridge +kmod-nfnetlink-queue \
 	+libnetfilter-queue +libnfnetlink +libmnl +zlib +curl
@@ -34,8 +34,8 @@ endef
 
 define Package/zapret-ap/description
   nfqws from zapret with an init script that sends the first packets of
-  bridged (Wi-Fi <-> LAN) connections to nfqws. For devices without a
-  router role; on NSS it delays ECM acceleration so nfqws sees those packets.
+  routed or bridged connections to nfqws. On NSS it delays ECM acceleration
+  so nfqws sees those packets.
 endef
 
 define Package/zapret-ap/conffiles

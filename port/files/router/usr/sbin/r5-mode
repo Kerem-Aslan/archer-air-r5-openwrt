@@ -1,0 +1,136 @@
+#!/bin/sh
+# Use the Archer Air R5 as a router (default) or as an access point behind
+# another router. Everything takes effect at the next boot.
+#
+#   r5-mode           show the mode
+#   r5-mode ap        both jacks and the Wi-Fi in one bridge, address from the
+#                     main router by DHCP (hostname ArcherAirR5, fallback
+#                     192.168.10.1); no DHCP server, no firewall
+#   r5-mode router    WAN jack = wan, LAN jack + Wi-Fi = lan with DHCP server
+#
+# Wi-Fi settings are the same in both modes. The network and DHCP settings of
+# the mode you leave are saved in /etc/r5-mode and come back when you return.
+
+SAVE=/etc/r5-mode
+AP_SYSCTL=/etc/sysctl.d/96-r5-ap.conf
+SERVICES="firewall dnsmasq odhcpd miniupnpd sqm ddns"
+
+mode() {
+	local m
+	m=$(uci -q get system.r5.mode)
+	if [ -z "$m" ]; then
+		m=router
+		# settings kept from the former access point images
+		[ "$(uci -q get network.lan_fallback.device)" = br-lan ] &&
+			! uci -q get network.wan >/dev/null && m=ap
+	fi
+	echo "$m"
+}
+
+set_mode() {
+	uci -q batch <<-EOT
+	set system.r5=r5
+	set system.r5.mode='$1'
+	commit system
+	EOT
+}
+
+services() {
+	local s
+	for s in $SERVICES; do
+		[ -x /etc/init.d/$s ] && /etc/init.d/$s "$1"
+	done
+	return 0
+}
+
+# another DHCP server in the main router's network breaks it: besides the
+# services being off, the settings do not serve anything either
+ap_off() {
+	uci -q batch <<-EOT
+	set dhcp.lan.ignore='1'
+	set dhcp.@dnsmasq[0].port='0'
+	commit dhcp
+	EOT
+	services disable
+	cp /usr/share/r5/ap-sysctl.conf $AP_SYSCTL
+}
+
+save() {
+	mkdir -p $SAVE
+	cp /etc/config/network $SAVE/network.$1
+	cp /etc/config/dhcp $SAVE/dhcp.$1
+}
+
+to_ap() {
+	save router
+	if [ -s $SAVE/network.ap ]; then
+		cp $SAVE/network.ap /etc/config/network
+	else
+		uci -q batch <<-EOT
+		delete network.wan
+		delete network.wan6
+		del_list network.@device[0].ports='wan'
+		add_list network.@device[0].ports='wan'
+		set network.lan.proto='dhcp'
+		delete network.lan.ipaddr
+		delete network.lan.netmask
+		delete network.lan.ip6assign
+		set network.lan.hostname='ArcherAirR5'
+		set network.lan6=interface
+		set network.lan6.device='@lan'
+		set network.lan6.proto='dhcpv6'
+		set network.lan6.reqprefix='no'
+		set network.lan_fallback=interface
+		set network.lan_fallback.device='br-lan'
+		set network.lan_fallback.proto='static'
+		set network.lan_fallback.ipaddr='192.168.10.1'
+		set network.lan_fallback.netmask='255.255.255.0'
+		commit network
+		EOT
+	fi
+	ap_off
+	set_mode ap
+}
+
+to_router() {
+	local r
+	save ap
+	if [ -s $SAVE/network.router ]; then
+		cp $SAVE/network.router /etc/config/network
+		cp $SAVE/dhcp.router /etc/config/dhcp
+	else
+		rm -f /etc/config/network
+		/bin/config_generate
+		r=$(hexdump -n 5 -e '/1 "%02x"' /dev/urandom)
+		uci set network.globals.ula_prefix="fd$(echo "$r" | cut -c1-2):$(echo "$r" | cut -c3-6):$(echo "$r" | cut -c7-10)::/48"
+		uci commit network
+		cp /rom/etc/config/dhcp /etc/config/dhcp
+	fi
+	rm -f $AP_SYSCTL
+	services enable
+	set_mode router
+}
+
+case "$1" in
+"")
+	mode
+	;;
+ap|router)
+	if [ "$(mode)" = "$1" ]; then
+		echo "Already in $1 mode."
+		exit 0
+	fi
+	to_$1
+	echo "$1 mode is set. Restart to apply it: reboot"
+	;;
+first-boot)
+	if [ "$(mode)" = ap ]; then
+		ap_off
+		set_mode ap
+	fi
+	;;
+*)
+	echo "usage: r5-mode [ap|router]" >&2
+	exit 1
+	;;
+esac

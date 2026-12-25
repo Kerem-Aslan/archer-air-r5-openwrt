@@ -1,5 +1,5 @@
 #!/bin/sh
-# One-time setup of https-dns-proxy for the AP: no dnsmasq, no firewall,
+# One-time setup of https-dns-proxy: it leaves dnsmasq and the firewall alone,
 # listen on all addresses. No resolver is preset: the user picks one
 # (LuCI: Services -> HTTPS DNS Proxy), and ap-doh stays off until enabled.
 [ "$(uci -q get https-dns-proxy.config.ap_doh)" = 1 ] && exit 0

@@ -2,7 +2,8 @@
 # DNS cache between the redirected clients and https-dns-proxy, which has no
 # cache of its own. A separate dnsmasq instance: DNS only, no DHCP. It asks
 # every resolver in /etc/config/https-dns-proxy, so with two of them DNS keeps
-# working when one provider is down.
+# working when one provider is down. On a router the names of the local network
+# still come from the router's own dnsmasq.
 
 START=98
 STOP=06
@@ -34,7 +35,7 @@ set_cron() {
 }
 
 start_service() {
-	local enabled cache port size lists next_port=5053
+	local enabled cache port size lists domain next_port=5053
 	config_load ap-doh
 	config_get_bool enabled main enabled 0
 	config_get_bool cache main cache 1
@@ -59,6 +60,18 @@ start_service() {
 	edns-packet-max=1232
 	dns-forward-max=300
 	EOT
+	if uci -q get network.wan >/dev/null && [ "$(uci -q get dhcp.@dnsmasq[0].port)" != 0 ]; then
+		domain=$(uci -q get dhcp.@dnsmasq[0].domain || echo lan)
+		cat >> "$CONF" <<-EOT
+		server=/$domain/127.0.0.1
+		server=//127.0.0.1
+		rev-server=10.0.0.0/8,127.0.0.1
+		rev-server=172.16.0.0/12,127.0.0.1
+		rev-server=192.168.0.0/16,127.0.0.1
+		stop-dns-rebind
+		rebind-domain-ok=/$domain/
+		EOT
+	fi
 	if [ -z "$lists" ]; then
 		set_cron 0
 		rm -f $BLOCKLIST $BLOCKLIST_SRC

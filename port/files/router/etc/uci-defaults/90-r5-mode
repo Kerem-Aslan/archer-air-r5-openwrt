@@ -1,0 +1,6 @@
+#!/bin/sh
+# First boot of a new image: in access point mode the router services have to be
+# turned off again (an update brings them back enabled).
+[ "$(cat /tmp/sysinfo/board_name 2>/dev/null)" = "tplink,archer-air-r5-v1" ] || exit 0
+/usr/sbin/r5-mode first-boot
+exit 0

@@ -1,12 +1,12 @@
 #
-# DNS over HTTPS for a bridged access point: https-dns-proxy on the R5, and
-# plain DNS (port 53) from clients bridged through the R5 is handed to it.
+# DNS over HTTPS for the clients of the R5, as a router or a bridged access
+# point: https-dns-proxy, and plain DNS (port 53) from clients is handed to it.
 #
 
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=ap-doh
-PKG_VERSION:=3
+PKG_VERSION:=4
 PKG_RELEASE:=1
 PKG_LICENSE:=GPL-2.0-only
 
@@ -15,7 +15,7 @@ include $(INCLUDE_DIR)/package.mk
 define Package/ap-doh
   SECTION:=net
   CATEGORY:=Network
-  TITLE:=Redirect bridged plain DNS to a local DoH proxy
+  TITLE:=Redirect plain DNS of clients to a local DoH proxy
   DEPENDS:=+https-dns-proxy +dnsmasq +curl +nftables +kmod-nft-nat +kmod-nft-bridge
   PKGARCH:=all
 endef
@@ -37,7 +37,6 @@ define Package/ap-doh/install
 	$(INSTALL_DATA) ./files/allow.txt $(1)/etc/ap-doh/allow.txt
 	$(INSTALL_CONF) ./files/ap-doh.config $(1)/etc/config/ap-doh
 	$(INSTALL_BIN) ./files/ap-doh.uci-defaults $(1)/etc/uci-defaults/95-ap-doh
-	$(INSTALL_BIN) ./files/ap-doh-dnsmasq.uci-defaults $(1)/etc/uci-defaults/96-ap-doh-dnsmasq
 	$(INSTALL_DATA) ./files/ap-doh.hotplug $(1)/etc/hotplug.d/iface/95-ap-doh
 endef
 
