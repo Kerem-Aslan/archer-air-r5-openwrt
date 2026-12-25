@@ -135,6 +135,10 @@ jobs:
             if [[ "$p" == *QCOM_CPR4* ]] && grep -q QCOM_CPR4 target/linux/qualcommax/ipq50xx/config-default; then
               echo "skip $(basename "$p") (upstream has it)"; continue
             fi
+            # our counter boot guard: skip it once upstream switches slots with the WPS button
+            if [[ "$p" == *boot-guard* ]] && grep -rqs tplink_slot_switch target/linux/qualcommax/ipq50xx/base-files; then
+              echo "skip $(basename "$p") (upstream has the WPS slot switch)"; continue
+            fi
             # patch merged upstream (same subject in the history): skip it
             subj=$(sed -n 's/^Subject: \[PATCH[^]]*\] //p' "$p" | head -1)
             if [[ -n "$subj" ]] && git log --format=%s | grep -xF -- "$subj" >/dev/null; then
