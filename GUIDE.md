@@ -41,11 +41,13 @@ Example: for the AP image, `openwrt-r5-nss-ap-factory.bin` first, later
 
 ### All images
 
-- **256 MiB RAM.** On the AP images 27-32 MB is available when idle, and
-  21-30 MB at the lowest under load (measured; see the README). There is no room
-  for AdGuard Home, Pi-hole, Docker or other large services. Small packages are fine.
+- **256 MiB RAM.** `nss-zapret` with zapret and DoH on has about 60 MB
+  available after boot and 53 MB at the lowest during speed tests (measured; see
+  the README). Don't plan on AdGuard Home, Pi-hole, Docker or other large
+  services. Small packages are fine.
 - **No `kmod-*` packages from the OpenWrt feeds.** The kernel is a custom
-  build. Userspace packages (`apk add …` / LuCI *Software*) work.
+  build. Userspace packages (`apk add …` / LuCI *Software*) work. WireGuard and
+  `kmod-tun` (which tailscale and OpenVPN need) are already in every image.
 - **Wi-Fi is off after the first install**, as on every OpenWrt image.
 - **Automatic (CI) releases are not tested on hardware** before they are
   published. Hand-built releases say "tested" in their title.
@@ -81,8 +83,8 @@ Example: for the AP image, `openwrt-r5-nss-ap-factory.bin` first, later
 - **`wired 1` (default) stops the switch from bridging the two jacks itself.**
   Wired traffic then passes the CPU, where NSS still accelerates it (measured
   ~650 Mbit/s at ~5 % CPU). Set `wired 0` if you only need the bypass on Wi-Fi.
-- **Memory:** with zapret and DoH on, 27 MB available idle and 21 MB at the
-  lowest under load, with no out-of-memory events. Don't add large services.
+- **Memory:** the figures above are for this image, with no out-of-memory
+  events. Don't add large services.
 
 ### Router images
 
@@ -92,6 +94,10 @@ Example: for the AP image, `openwrt-r5-nss-ap-factory.bin` first, later
   before you connect it.
 - **With NSS, leave *Software flow offloading* off.** It disables the NSS
   acceleration.
+- **512 accelerated connections per IP version** (the NSS profile for 256 MB
+  boards). Connections beyond that go through the CPU.
+- **SQM only with the script `nss-edma.qos`.** The others (`piece_of_cake.qos`
+  and so on) shape in the kernel, which accelerated traffic bypasses.
 
 ## 3. Setup
 
@@ -105,6 +111,48 @@ Example: for the AP image, `openwrt-r5-nss-ap-factory.bin` first, later
 4. *Network -> Wireless*: set country, SSID and key on both radios, then enable them.
 5. In your router, **reserve the R5's address** (static DHCP lease). You need
    this if other devices will use the R5 as their DNS server (section 4).
+
+### Router
+
+Nobody has run this image on an R5 yet. The menus below are those of the
+packages in the image; reports are welcome.
+
+1. Put your modem into bridge mode. Install `…-factory.bin` as above, then
+   connect the modem to the **WAN** jack and your PC to the **LAN** jack, and
+   open `https://192.168.1.1`.
+2. *System -> Administration*: set a root password.
+3. *Network -> Interfaces -> wan -> Edit*. DHCP is the default. For PPPoE,
+   switch the protocol to *PPPoE* and enter the user name and password from
+   your ISP. If the ISP needs a VLAN tag and the modem does not add it, set the
+   device to `wan.<tag>`, for example `wan.35`.
+4. *Network -> Wireless*: set country, SSID and key on both radios, then enable them.
+
+Everything below is installed but off:
+
+- **SQM (lower ping while the line is busy):** *Network -> SQM QoS*. Interface
+  `wan` (not `pppoe-wan`), queue setup script `nss-edma.qos`, download and
+  upload at about 95 % of your line speed in kbit/s. From the command line, for
+  a 100/20 Mbit/s line:
+
+  ```sh
+  uci set sqm.wan=queue
+  uci set sqm.wan.interface=wan
+  uci set sqm.wan.script=nss-edma.qos
+  uci set sqm.wan.download=95000
+  uci set sqm.wan.upload=19000
+  uci set sqm.wan.enabled=1
+  uci commit sqm && /etc/init.d/sqm restart
+  ```
+
+- **UPnP (games, consoles and torrent clients open their own ports):**
+  *Services -> UPnP IGD & PCP*. Any device in your network can then open ports.
+- **Dynamic DNS (a fixed name for a changing address):** *Services -> Dynamic
+  DNS*. Some providers need an extra package, such as `ddns-scripts-cloudflare`.
+- **Wake-on-LAN (start a PC from LuCI):** *Services -> Wake on LAN*.
+
+UPnP and dynamic DNS need a public IPv4 address on the R5. If the address on
+`wan` starts with `100.64`-`100.127`, your ISP uses CGNAT and neither makes you
+reachable over IPv4.
 
 ### Turn on zapret
 

@@ -38,13 +38,25 @@ Memory (256 MiB, 170 MB usable; measured 2026-12-02 on the release images,
 | `nss-zapret`, zapret and DoH on | 27 MB | 21 MB | no |
 | `nss-router` | not measured | | |
 
-These figures are from before the images set `vm.min_free_kbytes=8192`
-(OpenWrt: 16384). With it about 12 MB more counts as available; the actual
-memory use is the same.
+These figures are from before two changes that leave more room: ath11k's NSS
+profile for 256 MB boards (`CONFIG_ATH11K_NSS_MEM_PROFILE_256M`, about 15 MB
+more free RAM) and `vm.min_free_kbytes=8192` (OpenWrt: 16384; about 12 MB more
+counts as available, the use is the same). With both, `nss-zapret` with zapret
+and DoH on had 60 MB available after boot and 53 MB at the lowest during speed
+tests on 5 GHz (160 MHz, 2026-12-25). The same image without the profile went
+down to 26 MB. The download speed was the same, about 900 Mbit/s.
 
 Wi-Fi is **off** on first boot in all images, as on every OpenWrt image.
 Included everywhere: LuCI (also https), zram-swap, usteer, WireGuard (kmod,
-tools, LuCI), iperf3, ethtool, ip-full, tcpdump-mini, htop, perf.
+tools, LuCI), `kmod-tun` (for VPN packages such as tailscale), iperf3,
+ethtool, ip-full, tcpdump-mini, htop. 802.11s mesh is offloaded to the NSS
+(open or SAE; not tested on the R5). The R5 has no USB port, so the USB and
+ext4 drivers of the target are left out.
+
+`nss-router` adds SQM for the NSS (LuCI: *Network -> SQM QoS*, interface `wan`,
+script `nss-edma.qos`; the stock scripts shape in the kernel, which accelerated
+traffic bypasses), UPnP, dynamic DNS and Wake-on-LAN. All are off until you
+configure them, and none has been tried on the R5.
 
 All images use the full hostapd (`wpad-mbedtls`), so 802.11k/v work: for
 usteer band steering set `option ieee80211k '1'` and `option bss_transition '1'`
